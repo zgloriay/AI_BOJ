@@ -111,7 +111,7 @@ def future_baseline_form(original, params, scenario_error):
     name=st.text_input("Future baseline name",value="My Future Baseline",max_chars=80)
     if st.button("Set as Future Baseline",disabled=bool(scenario_error or path_error)):
         name=name.strip()
-        if not name or name==original.name:
+        if not name or name in (original.name, period_baseline("historical").name):
             st.error("Enter a different name for your future baseline.")
         else:
             candidate=Baseline(name,params,paths)
@@ -126,7 +126,7 @@ def future_baseline_form(original, params, scenario_error):
                     st.error(f"Future baseline could not be saved: {exc}")
                     return
             st.session_state.setdefault("future_baselines",{})[name]=candidate
-            st.success(f"Saved {name}. Select it under Possible Future Shocks.")
+            st.success(f"Saved {name}. Select it in Main Model’s Quarterly simulation or Possible Future Shocks.")
 
 
 @st.cache_data(show_spinner=False,max_entries=64)
@@ -179,11 +179,13 @@ def table_for(path, anchor, name):
 
 def render_scenario(kind, page_title, fig_style, draw_is_lm, draw_pc, zoom):
     historical=kind=="history"
+    main=kind=="main"
     key=kind+"_"
-    title=("Historical Shocks" if historical else "Possible Future Shocks")
-    subtitle=("Compare past BOJ decisions, a counterfactual, and observed Japanese data"
-              if historical else "Build a shock path and choose how policy responds")
-    page_title(title,subtitle,"⌁")
+    if not main:
+        title=("Historical Shocks" if historical else "Possible Future Shocks")
+        subtitle=("Compare past BOJ decisions, a counterfactual, and observed Japanese data"
+                  if historical else "Build a shock path and choose how policy responds")
+        page_title(title,subtitle,"⌁")
     original=period_baseline()
     if historical:
         event=st.selectbox("Historical event",historical_events(),format_func=lambda e:e.name)
@@ -206,35 +208,61 @@ def render_scenario(kind, page_title, fig_style, draw_is_lm, draw_pc, zoom):
             for when,instrument,value,url in event.decisions:
                 st.markdown(f"- {when} · {instrument}: {value} ([BOJ decision]({url}))")
     else:
-        choices={original.name:original,**st.session_state.get("future_baselines",{})}
-        baseline=choices[st.selectbox("Future baseline",list(choices),key=key+"baseline")]
-        st.caption(f"Default future reference: {get_reference('future').coverage}.")
+        choices={original.name:original}
+        if main:
+            historical_reference=period_baseline("historical")
+            choices[historical_reference.name]=historical_reference
+        choices.update({name: saved for name, saved in st.session_state.get("future_baselines", {}).items()
+                        if name not in choices})
+        baseline=choices[st.selectbox("Starting baseline" if main else "Future baseline",
+                                      list(choices),key=key+"baseline")]
+        if main:
+            if baseline.name == original.name:
+                st.caption(get_reference("future").coverage)
+            elif baseline.name == historical_reference.name:
+                st.caption(get_reference("historical").coverage)
+            else:
+                st.caption("Saved from the Main Model’s Quick equilibrium view.")
+        else:
+            st.caption(f"Default future reference: {get_reference('future').coverage}.")
         a,b=st.columns(2)
         first=quarter_of(min((p.announcement or p.start for p in baseline.paths),default=date(2026,7,1)))
         start=quarter_of(a.date_input("Simulation start (uses the selected quarter)",value=first,
                                       key=key+baseline.name+"_start"))
-        horizon=b.slider("Forecast horizon (quarters)",1,24,8,key=key+"horizon")
+        horizon=b.slider("Simulation horizon (quarters)" if main else "Forecast horizon (quarters)",
+                         1,24,8,key=key+"horizon")
         if baseline.paths and start>first:
             st.info(f"Start by {quarter_label(first)} to include the first saved baseline change and its effects.")
             return
-        presets=["AI adoption","Oil price increase",
-                 "Lower consumer confidence","Global recession","Capacity loss","Custom / no preset"]
-        preset=st.selectbox("Shock preset",presets,index=0 if baseline==original else len(presets)-1,
-                            key=key+baseline.name+"_preset")
-        seed={
-            "AI adoption":(Path("a2",5,start,shape="Permanent"),Path("a1",3,quarter_add(start,2),shape="Permanent")),
-            "Oil price increase":(Path("pi_e",.25,start,2,"Decaying"),),
-            "Lower consumer confidence":(Path("beta",.2,start,2),),
-            "Global recession":(Path("a2",-3,start,4,"Decaying"),),
-            "Capacity loss":(Path("a1",-4,start,3,"Decaying"),),
-        }.get(preset,())
-        if baseline!=original and preset!="Custom / no preset":
-            st.caption("The preset is added on top of the saved baseline path. Choose Custom / no preset to avoid repeating a saved shock.")
-        st.caption("Each preset is an editable change to class parameters. For example, an oil-price increase is represented by higher expected inflation.")
+        preset="Custom / no preset"
+        seed=()
+        if main:
+            st.subheader("Build your shock path")
+            st.caption("Add a row for each change. Combine current or expected productivity, money supply, "
+                       "government purchases, expected inflation or the discount factor. "
+                       "Use percent changes for productivity, money and purchases, and percentage points "
+                       "for quarterly expected inflation and the discount factor.")
+        else:
+            presets=["AI adoption","Oil price increase",
+                     "Lower consumer confidence","Global recession","Capacity loss","Custom / no preset"]
+            preset=st.selectbox("Shock preset",presets,index=0 if baseline==original else len(presets)-1,
+                                key=key+baseline.name+"_preset")
+            seed={
+                "AI adoption":(Path("a2",5,start,shape="Permanent"),Path("a1",3,quarter_add(start,2),shape="Permanent")),
+                "Oil price increase":(Path("pi_e",.25,start,2,"Decaying"),),
+                "Lower consumer confidence":(Path("beta",.2,start,2),),
+                "Global recession":(Path("a2",-3,start,4,"Decaying"),),
+                "Capacity loss":(Path("a1",-4,start,3,"Decaying"),),
+            }.get(preset,())
+            if baseline!=original and preset!="Custom / no preset":
+                st.caption("The preset is added on top of the saved baseline path. Choose Custom / no preset to avoid repeating a saved shock.")
+            st.caption("Each preset is an editable change to class parameters. For example, an oil-price increase is represented by higher expected inflation.")
         try:
             shocks=transmission_panel(key+preset+start.isoformat(),start,seed)
             if any(quarter_of(s.announcement or s.start)<start for s in shocks):
                 raise ValueError("Start the simulation by the earliest shock or announcement quarter.")
+            if main and any(quarter_of(s.announcement or s.start)>=quarter_add(start,horizon) for s in shocks):
+                raise ValueError("Start each shock or its announcement within the simulation horizon.")
         except ValueError as exc:
             st.info(str(exc))
             return
@@ -253,7 +281,7 @@ def render_scenario(kind, page_title, fig_style, draw_is_lm, draw_pc, zoom):
                     except ValueError as exc:
                         st.info(f"BOJ overnight rate replay unavailable with these changes: {exc}")
                 paths["Historical period benchmark"]=run(period_baseline("historical"),start,horizon)
-            elif baseline!=original:
+            elif not main and baseline!=original:
                 paths["Future period benchmark"]=run(original,start,horizon)
             user_path=shock_only
             user_error=None
@@ -294,9 +322,14 @@ def render_scenario(kind, page_title, fig_style, draw_is_lm, draw_pc, zoom):
     fig.update_yaxes(title_text=field)
     st.plotly_chart(fig_style(fig),use_container_width=True,key=key+"timeseries")
     st.caption("Price is an index; inflation is the change from the previous quarter. Rates are annual equivalents. "
-               "Investment is the current expenditure flow in model units. Observed data are validation series.")
-    t=st.select_slider("Equilibrium quarter",options=list(range(horizon)),value=horizon-1,
-                       format_func=lambda t:quarter_label(quarter_add(start,t)),key=key+"diagram_when")
+               "Investment is the current expenditure flow in model units."
+               + (" Observed data are validation series." if historical else ""))
+    t=0
+    if horizon>1:
+        t=st.select_slider("Equilibrium quarter",options=list(range(horizon)),value=horizon-1,
+                           format_func=lambda t:quarter_label(quarter_add(start,t)),key=key+"diagram_when")
+    else:
+        st.caption(f"Equilibrium quarter · {quarter_label(start)}")
     choice=st.selectbox("Compare against the selected baseline",list(paths)[1:],key=key+"diagram_series")
     r0,r1=reference[t],paths[choice][t]
     r_shock=shock_only[t]

@@ -483,88 +483,12 @@ def baseline_parameter_table(p):
     st.markdown(f'<div class="boj-note">{html.escape(reference.name)} · {html.escape(reference.coverage)}</div>',unsafe_allow_html=True)
 
 
-if "_pending_nav" in st.session_state:
-    st.session_state["page_nav"]=st.session_state.pop("_pending_nav")
-
-with st.sidebar:
-    st.markdown('<div class="boj-side-title">▧ &nbsp; Navigation</div>',unsafe_allow_html=True)
-    page=st.radio("Navigation",["Home (Overview)","Main Model — IS–LM","Historical Shocks","Possible Future Shocks"],label_visibility="collapsed",key="page_nav")
-    with st.expander("Themes"):
-        st.radio("Colour theme",THEME_OPTIONS,key="theme_choice",label_visibility="collapsed")
-        st.caption("Applies to the whole app, including the charts.")
-    st.markdown('<div class="boj-hairline"></div>',unsafe_allow_html=True)
-
-with st.container():
-    header()
-
-try:
-    eq0=solve(baseline)
-    par1=apply_shocks(baseline,st.session_state.shocks)
-    eq1=solve(par1,reference_y=eq0.y)
-    scenario_error=None
-except (ValueError,OverflowError,ZeroDivisionError) as exc:
-    scenario_error=str(exc)
-    eq0=solve(baseline)
-    eq1=eq0
-    par1=baseline
-
-
-if page.startswith("Home"):
-    st.markdown('''<div class="boj-hero">
-        <div class="boj-eyebrow">Welcome</div>
-        <div class="boj-hero-title">Explore how Japan’s economy responds to shocks and policy</div>
-        <div class="boj-hero-text">This simulator is built on a two-period IS–LM model with partially sticky prices,
-        calibrated to Japanese data. Shock the model once and read the new equilibrium, replay documented episodes from
-        Japan’s history against observed data, or build a path of future shocks and choose how policy responds: leave it
-        alone, set the money supply, the overnight rate or government spending, or let the solver find the policy size
-        that reaches a target.</div>
-        <div class="boj-hero-note">Every result comes from the same equilibrium solver. Each quarter is solved as its own
-        equilibrium, so these are scenario comparisons, not forecasts.</div>
-        </div>''',unsafe_allow_html=True)
-
-    st.markdown('<div class="boj-section">Where would you like to start?</div>',unsafe_allow_html=True)
-    st.caption("New here? Begin with the Main Model, then replay history, then look ahead. You can also jump straight to any page.")
-    destinations=[
-        ("home_model","Main Model — IS–LM","Step 1 · Learn","Shock the economy once and see where the new equilibrium lands.",
-         ["Six shock controls, from productivity to the discount factor",
-          "IS–LM and price-curve diagrams you can pan and zoom",
-          "Save the result as a baseline for later scenarios"],"Open the Main Model  →"),
-        ("home_history","Historical Shocks","Step 2 · Replay","Replay documented episodes and compare them with what actually happened.",
-         ["Choose the 2008 financial crisis or the 2014 oil-price decline",
-          "Compare with BOJ decisions and observed GDP, CPI and rates",
-          "Edit the shock sizes and try your own policy response"],"Open Historical Shocks  →"),
-        ("home_future","Possible Future Shocks","Step 3 · Look ahead","Build a shock path and choose how policy responds.",
-         ["Start from the 2024–2026 reference or a baseline you saved",
-          "Presets include AI adoption, an oil-price rise or a global recession",
-          "Set policy yourself, or let the solver hit a target"],"Open Possible Future Shocks  →"),
-    ]
-    for column,(key,label,step,tag,points,button) in zip(st.columns(3,gap="medium"),destinations):
-        with column, st.container(border=True):
-            bullets="".join(f"<li>{html.escape(p)}</li>" for p in points)
-            st.markdown(f'<span class="boj-nav-step">{html.escape(step)}</span><div class="boj-nav-title">{html.escape(label)}</div>'
-                        f'<div class="boj-nav-tag">{html.escape(tag)}</div><ul class="boj-nav-list">{bullets}</ul>',unsafe_allow_html=True)
-            if st.button(button,use_container_width=True,type="primary",key=key):
-                st.session_state["_pending_nav"]=label
-                st.rerun()
-
-    st.markdown('<div class="boj-section">How a scenario works</div>',unsafe_allow_html=True)
-    workflow=[("1","Pick a baseline","Japan’s 2024–2026 reference, a pre-event reference for history, or a scenario you saved."),
-              ("2","Add shocks","Change productivity, money, spending, expected inflation or β. Choose when each starts and how long it lasts."),
-              ("3","Choose a policy response","Do nothing, set the money supply, overnight rate or government purchases, or let the solver hit a target."),
-              ("4","Compare the results","See baseline, shock-only and policy paths side by side, inspect any quarter’s diagram and download the data.")]
-    for position,(column,(num,title,text)) in enumerate(zip(st.columns(4,gap="medium"),workflow)):
-        with column:
-            flow="" if position==len(workflow)-1 else " flow"
-            st.markdown(f'<div class="boj-step{flow}"><div class="boj-step-num">{num}</div><div class="boj-step-title">{title}</div><div class="boj-step-text">{text}</div></div>',unsafe_allow_html=True)
-    st.caption("The Historical and Future pages follow these four steps. The Main Model is the one-step version: set shocks, read the equilibrium, and optionally save it as a baseline.")
-
-elif page.startswith("Main"):
+def render_quick_equilibrium():
     with st.sidebar:
         shock_controls()
         with st.expander("Baseline parameters"):
             baseline_parameter_table(baseline)
-    # Recompute after sidebar widgets have written their latest values.
-    # Otherwise Streamlit would display the previous slider state for one run.
+    eq0=solve(baseline)
     try:
         par1=apply_shocks(baseline,st.session_state.shocks)
         eq1=solve(par1,reference_y=eq0.y)
@@ -573,7 +497,6 @@ elif page.startswith("Main"):
         scenario_error=str(exc)
         par1=baseline
         eq1=eq0
-    page_title("Main Model — IS–LM","Structural IS–LM + partially sticky prices","⌁")
     if scenario_error:
         st.error(scenario_error)
         st.info("Reset the shocks or reduce the magnitude to restore a feasible equilibrium.")
@@ -612,6 +535,77 @@ elif page.startswith("Main"):
     st.markdown('''<div class="boj-note">Charting convention: LM holds each scenario’s equilibrium price fixed; PC holds the corresponding scenario’s investment/interest conditions fixed. Model equilibria are solved jointly. The selected period baseline is reverse-calibrated to average quarterly Japanese targets. Scenario changes are model results.</div>''',unsafe_allow_html=True)
 
     future_baseline_form(period_baseline(), par1, scenario_error)
+
+
+if "_pending_nav" in st.session_state:
+    st.session_state["page_nav"]=st.session_state.pop("_pending_nav")
+
+with st.sidebar:
+    st.markdown('<div class="boj-side-title">▧ &nbsp; Navigation</div>',unsafe_allow_html=True)
+    page=st.radio("Navigation",["Home (Overview)","Main Model — IS–LM","Historical Shocks","Possible Future Shocks"],label_visibility="collapsed",key="page_nav")
+    with st.expander("Themes"):
+        st.radio("Colour theme",THEME_OPTIONS,key="theme_choice",label_visibility="collapsed")
+        st.caption("Applies to the whole app, including the charts.")
+    st.markdown('<div class="boj-hairline"></div>',unsafe_allow_html=True)
+
+with st.container():
+    header()
+
+if page.startswith("Home"):
+    st.markdown('''<div class="boj-hero">
+        <div class="boj-eyebrow">Welcome</div>
+        <div class="boj-hero-title">Explore how Japan’s economy responds to shocks and policy</div>
+        <div class="boj-hero-text">This simulator is built on a two-period IS–LM model with partially sticky prices,
+        calibrated to Japanese data. Run a quick equilibrium experiment or build a custom quarterly simulation in the
+        Main Model. Replay documented episodes from Japan’s history against observed data, or start with a future shock preset.</div>
+        <div class="boj-hero-note">Every result comes from the same equilibrium solver. Each quarter is solved as its own
+        equilibrium, so these are scenario comparisons, not forecasts.</div>
+        </div>''',unsafe_allow_html=True)
+
+    st.markdown('<div class="boj-section">Where would you like to start?</div>',unsafe_allow_html=True)
+    st.caption("New here? Begin with the Main Model, then replay history, then look ahead. You can also jump straight to any page.")
+    destinations=[
+        ("home_model","Main Model — IS–LM","Build a scenario","Run a quick equilibrium check or build your own quarterly experiment.",
+         ["Combine and schedule changes across the six shock channels",
+          "Test a policy or solve for the change needed to reach a target",
+          "Save a quick equilibrium as a baseline for later scenarios"],"Open the Main Model  →"),
+        ("home_history","Historical Shocks","Step 2 · Replay","Replay documented episodes and compare them with what actually happened.",
+         ["Choose the 2008 financial crisis or the 2014 oil-price decline",
+          "Compare with BOJ decisions and observed GDP, CPI and rates",
+          "Edit the shock sizes and try your own policy response"],"Open Historical Shocks  →"),
+        ("home_future","Possible Future Shocks","Step 3 · Look ahead","Build a shock path and choose how policy responds.",
+         ["Start from the 2024–2026 reference or a baseline you saved",
+          "Presets include AI adoption, an oil-price rise or a global recession",
+          "Set policy yourself, or let the solver hit a target"],"Open Possible Future Shocks  →"),
+    ]
+    for column,(key,label,step,tag,points,button) in zip(st.columns(3,gap="medium"),destinations):
+        with column, st.container(border=True):
+            bullets="".join(f"<li>{html.escape(p)}</li>" for p in points)
+            st.markdown(f'<span class="boj-nav-step">{html.escape(step)}</span><div class="boj-nav-title">{html.escape(label)}</div>'
+                        f'<div class="boj-nav-tag">{html.escape(tag)}</div><ul class="boj-nav-list">{bullets}</ul>',unsafe_allow_html=True)
+            if st.button(button,use_container_width=True,type="primary",key=key):
+                st.session_state["_pending_nav"]=label
+                st.rerun()
+
+    st.markdown('<div class="boj-section">How a scenario works</div>',unsafe_allow_html=True)
+    workflow=[("1","Pick a baseline","Japan’s 2024–2026 reference, a pre-event reference for history, or a scenario you saved."),
+              ("2","Add shocks","Change productivity, money, spending, expected inflation or β. Choose when each starts and how long it lasts."),
+              ("3","Choose a policy response","Do nothing, set the money supply, overnight rate or government purchases, or let the solver hit a target."),
+              ("4","Compare the results","See baseline, shock-only and policy paths side by side, inspect any quarter’s diagram and download the data.")]
+    for position,(column,(num,title,text)) in enumerate(zip(st.columns(4,gap="medium"),workflow)):
+        with column:
+            flow="" if position==len(workflow)-1 else " flow"
+            st.markdown(f'<div class="boj-step{flow}"><div class="boj-step-num">{num}</div><div class="boj-step-title">{title}</div><div class="boj-step-text">{text}</div></div>',unsafe_allow_html=True)
+    st.caption("Use Quarterly simulation in the Main Model to start from scratch. The Historical and Future pages provide event assumptions and presets.")
+
+elif page.startswith("Main"):
+    page_title("Main Model — IS–LM","Build a custom scenario with the structural IS–LM model","⌁")
+    mode=st.radio("Simulation mode",["Quarterly simulation","Quick equilibrium"],
+                  horizontal=True,key="main_view")
+    if mode=="Quarterly simulation":
+        render_scenario("main",page_title,fig_style,draw_is_lm,draw_pc,ZOOM_CONFIG)
+    else:
+        render_quick_equilibrium()
 
 elif page=="Historical Shocks":
     render_scenario("history",page_title,fig_style,draw_is_lm,draw_pc,ZOOM_CONFIG)
