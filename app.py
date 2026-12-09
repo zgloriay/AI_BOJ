@@ -610,6 +610,10 @@ if page.startswith("Home"):
             flow="" if position==len(workflow)-1 else " flow"
             st.markdown(f'<div class="boj-step{flow}"><div class="boj-step-num">{num}</div><div class="boj-step-title">{title}</div><div class="boj-step-text">{text}</div></div>',unsafe_allow_html=True)
     st.caption("Start a custom experiment with the Main Model sliders. The Historical and Future pages provide event assumptions and presets.")
+    st.link_button(
+        "Open the illustrated user manual (PDF)",
+        "https://github.com/zgloriay/AI_BOJ/blob/main/docs/AI_BOJ_Illustrated_User_Manual.pdf",
+    )
 
 elif page.startswith("Main"):
     page_title("Main Model — IS–LM","Build a custom scenario with the structural IS–LM model","⌁")
