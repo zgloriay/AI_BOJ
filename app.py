@@ -8,6 +8,9 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+from historical_events import original_baseline
+from scenario_pages import future_baseline_form, render_scenario
+
 from config import get_baseline, BASELINE_LABEL, BASELINE_PERIOD
 from model import (
     apply_shocks, solve, is_interest, lm_interest, price_level,
@@ -360,7 +363,7 @@ def equilibrium_markers(fig, base, scen, price=False):
 def draw_is_lm(base,scen,p0,p1,mini=False):
     xs=_domain(base,scen,p0,p1)
     fig=go.Figure()
-    changed=any(abs(getattr(p0,k)-getattr(p1,k))>1e-10 for k in ('a1','a2','beta','money','g','pi_e','chi','lam','mu','eta'))
+    changed=any(abs(getattr(p0,k)-getattr(p1,k))>1e-10 for k in ('a1','a2','beta','money','g','pi_e','chi','lam','mu','eta','p_sticky','nx','cost_wedge','financing'))
     variants=[(p0,base,"Baseline","dot",.65),(p1,scen,"Scenario","solid",1)] if changed else [(p0,base,"Baseline","solid",1)]
     for par,eq,label,dash,opacity in variants:
         iv=np.array([is_interest(float(x),par) for x in xs])*100
@@ -379,7 +382,7 @@ def draw_is_lm(base,scen,p0,p1,mini=False):
 def draw_pc(base,scen,p0,p1,mini=False):
     xs=_domain(base,scen,p0,p1)
     fig=go.Figure()
-    changed=any(abs(getattr(p0,k)-getattr(p1,k))>1e-10 for k in ('a1','a2','beta','money','g','pi_e','chi','lam','mu','eta'))
+    changed=any(abs(getattr(p0,k)-getattr(p1,k))>1e-10 for k in ('a1','a2','beta','money','g','pi_e','chi','lam','mu','eta','p_sticky','nx','cost_wedge','financing'))
     variants=[(p0,base,"Baseline","dot",.65),(p1,scen,"Scenario","solid",1)] if changed else [(p0,base,"Baseline","solid",1)]
     for par,eq,label,dash,opacity in variants:
         vals=[]
@@ -462,7 +465,7 @@ if "_pending_nav" in st.session_state:
 
 with st.sidebar:
     st.markdown('<div class="boj-side-title">▧ &nbsp; Navigation</div>',unsafe_allow_html=True)
-    page=st.radio("Navigation",["Home (Overview)","Main Model — IS–LM"],label_visibility="collapsed",key="page_nav")
+    page=st.radio("Navigation",["Home (Overview)","Main Model — IS–LM","Historical Shocks","Possible Future Shocks"],label_visibility="collapsed",key="page_nav")
     with st.expander("Themes"):
         st.radio("Colour theme",THEME_OPTIONS,key="theme_choice",label_visibility="collapsed")
         st.caption("Applies to the whole app, including the charts.")
@@ -493,7 +496,7 @@ if page.startswith("Home"):
         </div>''',unsafe_allow_html=True)
 
     st.markdown('<div class="boj-section">Where would you like to start?</div>',unsafe_allow_html=True)
-    nav_left, _ = st.columns(2,gap="medium")
+    nav_left, nav_history, nav_future = st.columns(3,gap="medium")
     with nav_left:
         with st.container(border=True):
             st.markdown('''<span class="boj-pill">EXPLORE</span>
@@ -505,6 +508,15 @@ if page.startswith("Home"):
                 <li>Output, interest, prices, consumption, investment and labor</li></ul>''',unsafe_allow_html=True)
             if st.button("Open IS–LM Simulator  →",use_container_width=True,type="primary",key="home_model"):
                 st.session_state["_pending_nav"]="Main Model — IS–LM"
+                st.rerun()
+    for column, label, description, key in [
+        (nav_history, "Historical Shocks", "Replay documented BOJ decisions and compare them with data and your own response.", "home_history"),
+        (nav_future, "Possible Future Shocks", "Combine economic shocks and compare policy responses using a Japan or saved future baseline.", "home_future"),
+    ]:
+        with column, st.container(border=True):
+            card_heading(label, description, pill="SIMULATE")
+            if st.button("Open "+label+"  →",key=key,use_container_width=True):
+                st.session_state["_pending_nav"]=label
                 st.rerun()
     st.markdown('<div class="boj-section">How it works</div>',unsafe_allow_html=True)
     s1,s2,s3=st.columns(3,gap="medium")
@@ -574,3 +586,11 @@ elif page.startswith("Main"):
         st.latex(r"P=\frac{\mu P^S}{1-(1-\mu)\frac{\eta}{\eta-1}\frac{\chi c_1}{A_1-Y_1}}")
         st.caption("Maximum baseline equation residual: " + f"{max(abs(v) for v in baseline_checks(baseline,eq0).values()):.2e}")
     st.markdown('''<div class="boj-note">Charting convention: LM holds each scenario’s equilibrium price fixed; PC holds the corresponding scenario’s investment/interest conditions fixed. Model equilibria are solved jointly. The 2026 Q1 baseline is reverse-calibrated to the selected Japanese targets. Scenario changes are model results.</div>''',unsafe_allow_html=True)
+
+    future_baseline_form(original_baseline(), par1, scenario_error)
+
+elif page=="Historical Shocks":
+    render_scenario("history",page_title,fig_style,draw_is_lm,draw_pc,ZOOM_CONFIG)
+
+elif page=="Possible Future Shocks":
+    render_scenario("future",page_title,fig_style,draw_is_lm,draw_pc,ZOOM_CONFIG)

@@ -11,7 +11,7 @@ from datetime import date
 from pathlib import Path
 from zipfile import ZipFile
 
-from baseline_model import Parameters, baseline_checks, solve
+from model import Parameters, baseline_checks, solve
 
 
 def read_rows(path):

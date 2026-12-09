@@ -23,6 +23,9 @@ class Parameters:
     g: float = 0.07
     pi_e: float = 0.02
     p_sticky: float = 1.0
+    nx: float = 0.0             # External demand, in baseline GDP units
+    cost_wedge: float = 0.0     # Proportional change to real marginal cost
+    financing: float = 0.0      # Quarterly financing wedge relative to baseline
 
 
 @dataclass(frozen=True)
@@ -35,10 +38,11 @@ class Equilibrium:
     c2: float
     labor: float
     r: float
+    effective_r: float
 
 
 def investment(i, p: Parameters):
-    gross_r = 1.0 + i - p.pi_e
+    gross_r = 1.0 + i - p.pi_e + p.financing
     if gross_r <= 0:
         raise ValueError('1 + real interest rate must be positive')
     return p.a2 ** 2 / (16.0 * gross_r ** 2)
@@ -49,18 +53,18 @@ def consumption2(k, p):
 
 
 def is_interest(y, p):
-    if y <= p.g or p.beta <= 0 or p.a2 <= 0:
+    if y <= p.g + p.nx or p.beta <= 0 or p.a2 <= 0:
         return np.nan
-    return p.pi_e - 1.0 + np.sqrt(p.a2**2 * (2.0 + p.beta) / (16.0 * p.beta * (y - p.g)))
+    return p.pi_e - p.financing - 1.0 + np.sqrt(p.a2**2 * (2.0 + p.beta) / (16.0 * p.beta * (y - p.g - p.nx)))
 
 
 def price_level(y, i, p):
     k = investment(i, p)
-    c1 = y - k - p.g
+    c1 = y - k - p.g - p.nx
     labor = y / p.a1
     if not (0 < labor < 1 and c1 > 0 and 0 < p.mu < 1 and p.eta > 1 and p.chi > 0):
         return np.nan
-    mc = p.chi * c1 / (p.a1 - y)
+    mc = (1 + p.cost_wedge) * p.chi * c1 / (p.a1 - y)
     denominator = 1.0 - (1.0 - p.mu) * p.eta / (p.eta - 1.0) * mc
     if denominator <= 0:
         return np.nan
@@ -86,9 +90,10 @@ def residual(y, p):
 
 def solve(p, reference_y=None):
     if not (p.a1 > 0 and p.a2 > 0 and p.money > 0 and p.lam > 0 and
-            p.beta > 0 and p.g >= 0 and 0 < p.mu < 1 and p.eta > 1):
+            p.beta > 0 and p.g >= 0 and 0 < p.mu < 1 and p.eta > 1
+            and p.cost_wedge > -1 and p.p_sticky > 0 and p.chi > 0):
         raise ValueError('Invalid structural or policy inputs')
-    low = max(p.g + 1e-7, 1e-6)
+    low = max(p.g + p.nx + 1e-7, 1e-6)
     high = p.a1 * (1.0 - 1e-6)
     if low >= high:
         raise ValueError('Government spending exceeds available production')
@@ -106,12 +111,29 @@ def solve(p, reference_y=None):
         raise ValueError('No economically feasible equilibrium found for this scenario. Reduce the shock size.')
     target = reference_y if reference_y is not None else 0.5*p.a1
     y = min(roots, key=lambda v: abs(v-target))
-    i = float(is_interest(y, p))
+    return equilibrium_at(y, float(is_interest(y, p)), p)
+
+
+def equilibrium_at(y, i, p):
     k = float(investment(i, p))
-    c1 = y-k-p.g
+    c1 = y - k - p.g - p.nx
     c2 = float(consumption2(k, p))
     price = float(price_level(y, i, p))
-    return Equilibrium(y, i, price, k, c1, c2, y/p.a1, i-p.pi_e)
+    if not (np.isfinite(price) and price > 0 and i > -1 and c1 > 0 and c2 > 0):
+        raise ValueError("No feasible equilibrium for these inputs")
+    r = i - p.pi_e
+    return Equilibrium(y, i, price, k, c1, c2, y/p.a1, r, r + p.financing)
+
+
+def solve_rate_target(p, i):
+    """Fix the overnight rate; solve the goods block and accommodate money."""
+    gross = 1 + i - p.pi_e + p.financing
+    if gross <= 0 or i <= -1:
+        raise ValueError("Infeasible overnight target or financing cost")
+    k = investment(i, p)
+    y = p.g + p.nx + k * (2 + p.beta) / p.beta
+    eq = equilibrium_at(y, i, p)
+    return replace(p, money=p.lam * eq.p * eq.y / (1 + i)), eq
 
 
 def make_demo_baseline():
@@ -145,8 +167,11 @@ def apply_shocks(b, shocks):
 def baseline_checks(p, eq):
     u1=1/eq.c1
     u2=1/eq.c2
-    k_opt=p.a2/(4*np.sqrt(eq.k))-(1+eq.r)
-    euler=u1-p.beta*(1+eq.r)*u2
-    goods=eq.y-eq.c1-eq.k-p.g
+    k_opt=p.a2/(4*np.sqrt(eq.k))-(1+eq.effective_r)
+    euler=u1-p.beta*(1+eq.effective_r)*u2
+    goods=eq.y-eq.c1-eq.k-p.g-p.nx
     money=p.money/eq.p-p.lam*eq.y/(1+eq.i)
-    return dict(investment=k_opt, euler=euler, goods=goods, money=money)
+    price = eq.p - price_level(eq.y, eq.i, p)
+    production = eq.y - p.a1 * eq.labor
+    return dict(investment=k_opt, euler=euler, goods=goods, money=money,
+                price=price, production=production)
