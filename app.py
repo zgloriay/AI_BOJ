@@ -441,6 +441,14 @@ def shock_controls():
         extra={"format":"%.4f"} if key=="beta" else {}
         st.session_state.shocks[key]=st.slider(label,min_value=low,max_value=high,
             value=float(max(low,min(high,st.session_state.shocks[key]))),step=step,key="shock_"+key,**extra)
+    selected_key="reset_"+st.session_state.baseline_kind
+    st.markdown(
+        f'<style>.st-key-{selected_key} button {{'
+        f'border:2px solid {PAL["primary"]}!important;'
+        f'box-shadow:inset 0 0 0 1px {PAL["primary"]}!important;'
+        f'}}</style>',
+        unsafe_allow_html=True,
+    )
     left,right=st.columns(2)
     left.button("Historical",key="reset_historical",on_click=reset_shocks,
                 args=("historical",),use_container_width=True)
