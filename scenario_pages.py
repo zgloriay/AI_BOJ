@@ -68,6 +68,27 @@ def path_editor(key, first, seed=(), policy=False):
     return tuple(paths)
 
 
+
+def transmission_panel(key, first, seed=()):
+    """Edit event-to-model assumptions using only the six course shock inputs."""
+    with st.expander("Transmission Assumptions",expanded=True):
+        st.caption(
+            "Represent the event as changes in the model's exogenous variables. "
+            "These are scenario assumptions, not estimated transmission coefficients."
+        )
+        st.markdown(
+            "**A₁:** current productivity. **A₂:** expected future productivity.  \n"
+            "**M:** money supply. **G:** government purchases.  \n"
+            "**πᵉ:** expected inflation. **β:** preference for future consumption."
+        )
+        st.caption(
+            "A₁, A₂, M and G use percent changes. πᵉ uses quarterly percentage-point changes. "
+            "β uses percentage-point changes in its level, so +0.1 means adding 0.001. "
+            "Set the start and duration for each change. All rows enter the model together."
+        )
+        return path_editor(key,first,seed)
+
+
 def future_baseline_form(original, params, scenario_error):
     st.subheader("Save a future baseline")
     st.caption("Uses this solved Main Model scenario as the reference. You can also schedule later changes. "
@@ -169,7 +190,7 @@ def render_scenario(kind, page_title, fig_style, draw_is_lm, draw_pc, zoom):
         st.write(event.shock_note)
         st.caption("These are illustrative changes to class parameters. You can edit the values.")
         try:
-            shocks=path_editor(key+event.name,start,event_shocks(event))
+            shocks=transmission_panel(key+event.name,start,event_shocks(event))
             if any(quarter_of(p.announcement or p.start)<start for p in shocks):
                 raise ValueError("Start each shock on or after the first replay quarter.")
         except ValueError as exc:
@@ -206,7 +227,7 @@ def render_scenario(kind, page_title, fig_style, draw_is_lm, draw_pc, zoom):
             st.caption("The preset is added on top of the saved baseline path. Choose Custom / no preset to avoid repeating a saved shock.")
         st.caption("Each preset is an editable change to class parameters. For example, an oil-price increase is represented by higher expected inflation.")
         try:
-            shocks=path_editor(key+preset+start.isoformat(),start,seed)
+            shocks=transmission_panel(key+preset+start.isoformat(),start,seed)
             if any(quarter_of(s.announcement or s.start)<start for s in shocks):
                 raise ValueError("Start the simulation by the earliest shock or announcement quarter.")
         except ValueError as exc:
