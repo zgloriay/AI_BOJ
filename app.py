@@ -266,13 +266,18 @@ HOME_CSS = Template("""
 .boj-eyebrow{font-size:11px;font-weight:800;letter-spacing:1.6px;color:$accent;text-transform:uppercase;margin-bottom:8px}
 .boj-hero-title{font-family:Georgia,'Times New Roman',serif;font-size:28px;line-height:1.2;font-weight:750;color:$head;margin-bottom:10px}
 .boj-hero-text{font-size:14.5px;line-height:1.65;color:$ink;max-width:980px}
-.boj-nav-title{font-family:Georgia,'Times New Roman',serif;font-size:21px;font-weight:750;color:$strong;margin:12px 0 4px}
-.boj-nav-tag{font-size:13.5px;color:$soft;margin-bottom:12px}
-.boj-nav-list{margin:0 0 14px;padding-left:19px;min-height:6.3em;font-size:13px;line-height:1.75;color:$ink}
-.boj-step{background:$surface;border:1px solid $line;border-radius:12px;padding:14px 16px;height:100%}
+.boj-nav-title{font-family:Georgia,'Times New Roman',serif;font-size:21px;line-height:1.25;font-weight:750;color:$strong;margin:12px 0 4px}
+.boj-nav-tag{font-size:13.5px;line-height:1.4;color:$soft;margin-bottom:12px;min-height:2.8em}
+.boj-nav-list{margin:0 0 14px;padding-left:19px;min-height:10.6em;font-size:13px;line-height:1.7;color:$ink}
+.boj-hero-note{font-size:12.5px;line-height:1.55;color:$soft;margin-top:12px;max-width:980px}
+.boj-nav-step{display:block;font-size:11px;font-weight:800;letter-spacing:1.3px;color:$accent;text-transform:uppercase;margin:12px 0 0}
+.boj-step{position:relative;background:$surface;border:1px solid $line;border-radius:12px;padding:14px 16px;min-height:11.4em;margin-bottom:14px}
+.boj-step.flow::after{content:"\\203A";position:absolute;right:-15px;top:50%;transform:translateY(-50%);font-size:26px;font-weight:700;color:$accent}
 .boj-step-num{display:inline-block;width:26px;height:26px;line-height:26px;text-align:center;border-radius:50%;background:$primary;color:$onprimary;font-weight:800;font-size:13px;margin-bottom:8px}
 .boj-step-title{font-size:14px;font-weight:750;color:$strong;margin-bottom:4px}
 .boj-step-text{font-size:12.5px;line-height:1.55;color:$soft}
+@media (max-width:1400px){.boj-nav-title{min-height:2.55em}.boj-nav-tag{min-height:4.3em}.boj-nav-list{min-height:15.6em}.boj-step{min-height:14.5em}}
+@media (max-width:1100px){.boj-nav-list{min-height:19em}.boj-step{min-height:17em}}
 [data-testid="stSidebar"] table.boj-table{border:none;margin:0}
 [data-testid="stSidebar"] table.boj-table td{border:none;border-bottom:1px solid $greyline;padding:6px 5px;background:transparent;white-space:nowrap}
 [data-testid="stSidebar"] table.boj-table tr:last-child td{border-bottom:none}
@@ -499,50 +504,51 @@ except (ValueError,OverflowError,ZeroDivisionError) as exc:
 if page.startswith("Home"):
     st.markdown('''<div class="boj-hero">
         <div class="boj-eyebrow">Welcome</div>
-        <div class="boj-hero-title">How does Japan’s economy respond to shocks and policy?</div>
-        <div class="boj-hero-text">This simulator uses a two-period IS–LM model with partially sticky prices, calibrated to Japanese data.
-        Change productivity, the money supply, government spending, inflation expectations or the discount factor and
-        watch output, interest rates and prices adjust.</div>
+        <div class="boj-hero-title">Explore how Japan’s economy responds to shocks and policy</div>
+        <div class="boj-hero-text">This simulator is built on a two-period IS–LM model with partially sticky prices,
+        calibrated to Japanese data. Shock the model once and read the new equilibrium, replay documented episodes from
+        Japan’s history against observed data, or build a path of future shocks and choose how policy responds: leave it
+        alone, set the money supply, the overnight rate or government spending, or let the solver find the policy size
+        that reaches a target.</div>
+        <div class="boj-hero-note">Every result comes from the same equilibrium solver. Each quarter is solved as its own
+        equilibrium, so these are scenario comparisons, not forecasts.</div>
         </div>''',unsafe_allow_html=True)
 
     st.markdown('<div class="boj-section">Where would you like to start?</div>',unsafe_allow_html=True)
-    nav_left, nav_history, nav_future = st.columns(3,gap="medium")
-    with nav_left:
-        with st.container(border=True):
-            st.markdown('''<span class="boj-pill">EXPLORE</span>
-                <div class="boj-nav-title">Main Model — IS–LM</div>
-                <div class="boj-nav-tag">Shock the economy and see where the new equilibrium lands.</div>
-                <ul class="boj-nav-list">
-                <li>Six shock controls, including productivity, money and spending</li>
-                <li>IS–LM and Phillips-curve diagrams you can zoom into</li>
-                <li>Output, interest, prices, consumption, investment and labor</li></ul>''',unsafe_allow_html=True)
-            if st.button("Open IS–LM Simulator  →",use_container_width=True,type="primary",key="home_model"):
-                st.session_state["_pending_nav"]="Main Model — IS–LM"
-                st.rerun()
-    for column, label, description, key in [
-        (nav_history, "Historical Shocks", "Replay documented BOJ decisions and compare them with data and your own response.", "home_history"),
-        (nav_future, "Possible Future Shocks", "Combine economic shocks and compare policy responses using a Japan or saved future baseline.", "home_future"),
-    ]:
+    st.caption("New here? Begin with the Main Model, then replay history, then look ahead. You can also jump straight to any page.")
+    destinations=[
+        ("home_model","Main Model — IS–LM","Step 1 · Learn","Shock the economy once and see where the new equilibrium lands.",
+         ["Six shock controls, from productivity to the discount factor",
+          "IS–LM and price-curve diagrams you can pan and zoom",
+          "Save the result as a baseline for later scenarios"],"Open the Main Model  →"),
+        ("home_history","Historical Shocks","Step 2 · Replay","Replay documented episodes and compare them with what actually happened.",
+         ["Choose the 2008 financial crisis or the 2014 oil-price decline",
+          "Compare with BOJ decisions and observed GDP, CPI and rates",
+          "Edit the shock sizes and try your own policy response"],"Open Historical Shocks  →"),
+        ("home_future","Possible Future Shocks","Step 3 · Look ahead","Build a shock path and choose how policy responds.",
+         ["Start from the 2024–2026 reference or a baseline you saved",
+          "Presets include AI adoption, an oil-price rise or a global recession",
+          "Set policy yourself, or let the solver hit a target"],"Open Possible Future Shocks  →"),
+    ]
+    for column,(key,label,step,tag,points,button) in zip(st.columns(3,gap="medium"),destinations):
         with column, st.container(border=True):
-            card_heading(label, description, pill="SIMULATE")
-            if st.button("Open "+label+"  →",key=key,use_container_width=True):
+            bullets="".join(f"<li>{html.escape(p)}</li>" for p in points)
+            st.markdown(f'<span class="boj-nav-step">{html.escape(step)}</span><div class="boj-nav-title">{html.escape(label)}</div>'
+                        f'<div class="boj-nav-tag">{html.escape(tag)}</div><ul class="boj-nav-list">{bullets}</ul>',unsafe_allow_html=True)
+            if st.button(button,use_container_width=True,type="primary",key=key):
                 st.session_state["_pending_nav"]=label
                 st.rerun()
-    st.markdown('<div class="boj-section">How it works</div>',unsafe_allow_html=True)
-    s1,s2,s3=st.columns(3,gap="medium")
-    steps=[("1","Set a shock","Use the sliders in the IS–LM simulator to change productivity, money, spending, expectations or patience (β)."),
-           ("2","Read the new equilibrium","Compare the scenario with the baseline in the diagrams and the Scenario Results panel."),
-           ("3","Compare scenarios","Choose a historical or future baseline, then try a different shock or combination.")]
-    for col,(num,title,text) in zip((s1,s2,s3),steps):
-        with col:
-            st.markdown(f'<div class="boj-step"><div class="boj-step-num">{num}</div><div class="boj-step-title">{title}</div><div class="boj-step-text">{text}</div></div>',unsafe_allow_html=True)
 
-    st.markdown('<div class="boj-section">Baseline at a glance</div>',unsafe_allow_html=True)
-    a,b,c=st.columns(3,gap="medium")
-    with a:kpi("Output (Y)",f"{eq0.y:.3f}","Model units","↗")
-    with b:kpi("Nominal interest (i)",f"{eq0.i*100:.2f}%","Baseline interest rate","▥")
-    with c:kpi("Price level (P)",f"{eq0.p*100:.2f}","Normalized price index","◇")
-    st.markdown(f'<div class="boj-note">{html.escape(reference.name)} · {html.escape(reference.coverage)}</div>',unsafe_allow_html=True)
+    st.markdown('<div class="boj-section">How a scenario works</div>',unsafe_allow_html=True)
+    workflow=[("1","Pick a baseline","Japan’s 2024–2026 reference, a pre-event reference for history, or a scenario you saved."),
+              ("2","Add shocks","Change productivity, money, spending, expected inflation or β. Choose when each starts and how long it lasts."),
+              ("3","Choose a policy response","Do nothing, set the money supply, overnight rate or government purchases, or let the solver hit a target."),
+              ("4","Compare the results","See baseline, shock-only and policy paths side by side, inspect any quarter’s diagram and download the data.")]
+    for position,(column,(num,title,text)) in enumerate(zip(st.columns(4,gap="medium"),workflow)):
+        with column:
+            flow="" if position==len(workflow)-1 else " flow"
+            st.markdown(f'<div class="boj-step{flow}"><div class="boj-step-num">{num}</div><div class="boj-step-title">{title}</div><div class="boj-step-text">{text}</div></div>',unsafe_allow_html=True)
+    st.caption("The Historical and Future pages follow these four steps. The Main Model is the one-step version: set shocks, read the equilibrium, and optionally save it as a baseline.")
 
 elif page.startswith("Main"):
     with st.sidebar:
