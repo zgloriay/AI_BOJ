@@ -24,7 +24,7 @@ def quarter_label(d):
     return f"{d.year} Q{(d.month-1)//3+1}"
 
 
-def path_editor(key, first, seed=(), policy=False):
+def path_editor(key, first, seed=(), policy=False, include_announcement=True):
     labels = INSTRUMENTS if policy else CHANNELS
     selected = {v:k for k,v in labels.items()}
     fields = ["Channel / instrument","Magnitude","Starts","Quarters / half-life","Path","Custom values","Announcement"]
@@ -43,11 +43,16 @@ def path_editor(key, first, seed=(), policy=False):
         fields[5]:st.column_config.TextColumn(help="Comma-separated quarterly levels in the selected channel's units."),
         fields[6]:st.column_config.DateColumn(help="Optional; only A₂ can enter before its implementation date."),
     }
+    visible_fields=fields if include_announcement else fields[:-1]
+    if not include_announcement:
+        df=df.drop(columns=["Announcement"])
+        config.pop("Announcement")
     result=st.data_editor(df,num_rows="dynamic",hide_index=True,column_config=config,
-                          column_order=fields[:5] if policy else fields,key=key)
+                          column_order=fields[:5] if policy else visible_fields,key=key)
     paths=[]
     for line,row in enumerate(result.to_dict("records"),1):
-        label, mag, start, duration, shape, custom, announcement = [row[x] for x in fields]
+        label, mag, start, duration, shape, custom = [row[x] for x in fields[:6]]
+        announcement = row.get("Announcement") if include_announcement else None
         if label not in selected or any(pd.isna(x) for x in (mag,start,duration,shape)):
             raise ValueError(f"Row {line}: choose the channel, magnitude, start date, duration and path.")
         if hasattr(start,"date"):
@@ -69,7 +74,7 @@ def path_editor(key, first, seed=(), policy=False):
 
 
 
-def transmission_panel(key, first, seed=()):
+def transmission_panel(key, first, seed=(), include_announcement=True):
     """Edit event-to-model assumptions using only the six course shock inputs."""
     with st.expander("Transmission Assumptions",expanded=True):
         st.caption(
@@ -86,7 +91,7 @@ def transmission_panel(key, first, seed=()):
             "β uses percentage-point changes in its level, so +0.1 means adding 0.001. "
             "Set the start and duration for each change. All rows enter the model together."
         )
-        return path_editor(key,first,seed)
+        return path_editor(key,first,seed,include_announcement=include_announcement)
 
 
 def future_baseline_form(original, params, scenario_error):
@@ -190,7 +195,7 @@ def render_scenario(kind, page_title, fig_style, draw_is_lm, draw_pc, zoom):
         st.write(event.shock_note)
         st.caption("These are illustrative changes to class parameters. You can edit the values.")
         try:
-            shocks=transmission_panel(key+event.name,start,event_shocks(event))
+            shocks=transmission_panel(key+event.name+"_no_announcement",start,event_shocks(event),include_announcement=False)
             if any(quarter_of(p.announcement or p.start)<start for p in shocks):
                 raise ValueError("Start each shock on or after the first replay quarter.")
         except ValueError as exc:
