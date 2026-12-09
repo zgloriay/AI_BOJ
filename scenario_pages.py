@@ -6,7 +6,8 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from historical_events import EVENTS, actual_policy, event_shocks, historical_baseline, no_change_policy, observed, original_baseline
+from config import get_reference
+from historical_events import EVENTS, actual_policy, event_shocks, historical_baseline, historical_events, no_change_policy, observed, period_baseline
 from model import solve
 from scenario_engine import (Baseline, CHANNELS, INSTRUMENTS, METRICS, Path, Transmission,
                              annual_pct, quarter_add, simulate, solve_target)
@@ -68,7 +69,7 @@ def path_editor(key, first, seed=(), policy=False):
     return tuple(paths)
 
 
-def future_baseline_form(original, params, scenario_error):
+def future_baseline_form(original, params, scenario_error, long_annual):
     st.subheader("Save a future baseline")
     st.caption("Uses this solved Main Model scenario as the reference. You can also schedule later changes. "
                "Saved baselines stay in this browser session.")
@@ -77,7 +78,7 @@ def future_baseline_form(original, params, scenario_error):
                    "Keep those changes out of the later shock list unless you intend to add a second shock.")
         path_error = None
         try:
-            paths = path_editor("save_baseline_path",date(2026,4,1))
+            paths = path_editor("save_baseline_path",date(2026,7,1))
         except ValueError as exc:
             paths=()
             path_error=str(exc)
@@ -88,7 +89,7 @@ def future_baseline_form(original, params, scenario_error):
         if not name or name==original.name:
             st.error("Enter a different name for your future baseline.")
         else:
-            candidate=Baseline(name,params,original.long_annual,paths)
+            candidate=Baseline(name,params,long_annual,paths)
             if paths:
                 first=min(quarter_of(p.announcement or p.start) for p in paths)
                 last=max(quarter_add(quarter_of(p.start),max(1,len(p.custom) if p.shape=="Custom" else p.duration)-1)
@@ -181,13 +182,14 @@ def render_scenario(kind, page_title, fig_style, draw_is_lm, draw_pc, zoom):
     subtitle=("Compare past BOJ decisions, a counterfactual, and observed Japanese data"
               if historical else "Build a shock path and choose how policy responds")
     page_title(title,subtitle,"⌁")
-    original=original_baseline()
+    original=period_baseline()
     if historical:
-        event=st.selectbox("Historical event",EVENTS,format_func=lambda e:e.name)
+        event=st.selectbox("Historical event",historical_events(),format_func=lambda e:e.name)
         baseline=historical_baseline(event)
         start,horizon=event.start,event.horizon
-        st.caption(f"Frozen baseline: {quarter_label(event.pre_event)}. "
-                   "Uses revised historical inputs, including reconstructed expectations where applicable.")
+        st.caption(f"Period benchmark: {get_reference('historical').coverage}. "
+                   f"Replay starts from its own pre-event baseline ({quarter_label(event.pre_event)}). "
+                   "Uses revised historical data, including reconstructed expectations where applicable.")
         st.write(event.shock_note)
         oil_pass=.15
         if event==EVENTS[1]:
@@ -200,8 +202,9 @@ def render_scenario(kind, page_title, fig_style, draw_is_lm, draw_pc, zoom):
     else:
         choices={original.name:original,**st.session_state.get("future_baselines",{})}
         baseline=choices[st.selectbox("Future baseline",list(choices),key=key+"baseline")]
+        st.caption(f"Default future reference: {get_reference('future').coverage}.")
         a,b=st.columns(2)
-        first=quarter_of(min((p.announcement or p.start for p in baseline.paths),default=date(2026,4,1)))
+        first=quarter_of(min((p.announcement or p.start for p in baseline.paths),default=date(2026,7,1)))
         start=quarter_of(a.date_input("Simulation start (uses the selected quarter)",value=first,
                                       key=key+baseline.name+"_start"))
         horizon=b.slider("Forecast horizon (quarters)",1,24,8,key=key+"horizon")
@@ -242,8 +245,9 @@ def render_scenario(kind, page_title, fig_style, draw_is_lm, draw_pc, zoom):
             paths={"Selected baseline":reference,"Shock only":shock_only}
             if historical:
                 paths["Documented BOJ policy replay"]=run(baseline,start,horizon,shocks,actual_policy(event),assumptions)
+                paths["Historical period benchmark"]=run(period_baseline("historical"),start,horizon,assumptions=assumptions)
             elif baseline!=original:
-                paths["Original Japan baseline"]=run(original,start,horizon,assumptions=assumptions)
+                paths["Future period benchmark"]=run(original,start,horizon,assumptions=assumptions)
             user_path=shock_only
             user_error=None
             if target:

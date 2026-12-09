@@ -8,10 +8,10 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from historical_events import original_baseline
+from historical_events import period_baseline
 from scenario_pages import future_baseline_form, render_scenario
 
-from config import get_baseline, BASELINE_LABEL, BASELINE_PERIOD
+from config import get_reference
 from model import (
     apply_shocks, solve, is_interest, lm_interest, price_level,
     baseline_checks,
@@ -401,15 +401,20 @@ def draw_pc(base,scen,p0,p1,mini=False):
     return fig_style(fig,220 if mini else 360,mini=mini)
 
 
-baseline=get_baseline()
+if "baseline_kind" not in st.session_state:
+    st.session_state.baseline_kind="future"
+reference=get_reference(st.session_state.baseline_kind)
+baseline=reference.params
 if "shocks" not in st.session_state:
     st.session_state.shocks={"a1":0.,"a2":0.,"money":0.,"g":0.,"pi_e":0.,"beta":baseline.beta}
 
 
-def reset_shocks():
+def reset_shocks(kind):
+    st.session_state.baseline_kind=kind
+    params=get_reference(kind).params
     for key in st.session_state.shocks:
         # beta is a level (baseline 0.9975); every other shock is a change from zero.
-        reset_value=baseline.beta if key=="beta" else 0.0
+        reset_value=params.beta if key=="beta" else 0.0
         st.session_state.shocks[key]=reset_value
         st.session_state["shock_"+key]=reset_value
 
@@ -431,7 +436,12 @@ def shock_controls():
         extra={"format":"%.4f"} if key=="beta" else {}
         st.session_state.shocks[key]=st.slider(label,min_value=low,max_value=high,
             value=float(max(low,min(high,st.session_state.shocks[key]))),step=step,key="shock_"+key,**extra)
-    st.button("↺  Reset to Baseline",on_click=reset_shocks,use_container_width=True)
+    left,right=st.columns(2)
+    left.button("Reset to Historical Baseline",key="reset_historical",on_click=reset_shocks,
+                args=("historical",),use_container_width=True)
+    right.button("Reset to Future Baseline",key="reset_future",on_click=reset_shocks,
+                 args=("future",),use_container_width=True)
+    st.caption(f"Active: {reference.name} · {reference.coverage}")
 
 
 def baseline_parameter_table(p):
@@ -457,7 +467,7 @@ def baseline_parameter_table(p):
         rows+=f'<tr><td colspan="3" style="text-align:left;font-weight:750;color:{PAL["head"]};padding-top:11px;border-bottom:2px solid {PAL["line"]}">{title}</td></tr>'
         rows+="".join(f'<tr><td>{sym}</td><td style="color:{PAL["ink"]}">{name}</td><td>{val}</td></tr>' for sym,name,val in items)
     st.markdown(f'<table class="boj-table">{rows}</table>',unsafe_allow_html=True)
-    st.markdown(f'<div class="boj-note">{html.escape(BASELINE_LABEL)} · {html.escape(BASELINE_PERIOD)}</div>',unsafe_allow_html=True)
+    st.markdown(f'<div class="boj-note">{html.escape(reference.name)} · {html.escape(reference.coverage)}</div>',unsafe_allow_html=True)
 
 
 if "_pending_nav" in st.session_state:
@@ -522,7 +532,7 @@ if page.startswith("Home"):
     s1,s2,s3=st.columns(3,gap="medium")
     steps=[("1","Set a shock","Use the sliders in the IS–LM simulator to change productivity, money, spending, expectations or patience (β)."),
            ("2","Read the new equilibrium","Compare the scenario with the baseline in the diagrams and the Scenario Results panel."),
-           ("3","Compare scenarios","Reset to the baseline and try a different shock or a combination of shocks.")]
+           ("3","Compare scenarios","Choose a historical or future baseline, then try a different shock or combination.")]
     for col,(num,title,text) in zip((s1,s2,s3),steps):
         with col:
             st.markdown(f'<div class="boj-step"><div class="boj-step-num">{num}</div><div class="boj-step-title">{title}</div><div class="boj-step-text">{text}</div></div>',unsafe_allow_html=True)
@@ -532,7 +542,7 @@ if page.startswith("Home"):
     with a:kpi("Output (Y)",f"{eq0.y:.3f}","Model units","↗")
     with b:kpi("Nominal interest (i)",f"{eq0.i*100:.2f}%","Baseline interest rate","▥")
     with c:kpi("Price level (P)",f"{eq0.p*100:.2f}","Normalized price index","◇")
-    st.markdown(f'<div class="boj-note">{html.escape(BASELINE_LABEL)} · {html.escape(BASELINE_PERIOD)}</div>',unsafe_allow_html=True)
+    st.markdown(f'<div class="boj-note">{html.escape(reference.name)} · {html.escape(reference.coverage)}</div>',unsafe_allow_html=True)
 
 elif page.startswith("Main"):
     with st.sidebar:
@@ -585,9 +595,9 @@ elif page.startswith("Main"):
         st.latex(r"\frac{M^S}{P}=\frac{\lambda Y_1}{1+i},\quad r=i-\pi^e")
         st.latex(r"P=\frac{\mu P^S}{1-(1-\mu)\frac{\eta}{\eta-1}\frac{\chi c_1}{A_1-Y_1}}")
         st.caption("Maximum baseline equation residual: " + f"{max(abs(v) for v in baseline_checks(baseline,eq0).values()):.2e}")
-    st.markdown('''<div class="boj-note">Charting convention: LM holds each scenario’s equilibrium price fixed; PC holds the corresponding scenario’s investment/interest conditions fixed. Model equilibria are solved jointly. The 2026 Q1 baseline is reverse-calibrated to the selected Japanese targets. Scenario changes are model results.</div>''',unsafe_allow_html=True)
+    st.markdown('''<div class="boj-note">Charting convention: LM holds each scenario’s equilibrium price fixed; PC holds the corresponding scenario’s investment/interest conditions fixed. Model equilibria are solved jointly. The selected period baseline is reverse-calibrated to average quarterly Japanese targets. Scenario changes are model results.</div>''',unsafe_allow_html=True)
 
-    future_baseline_form(original_baseline(), par1, scenario_error)
+    future_baseline_form(period_baseline(), par1, scenario_error, reference.long_annual)
 
 elif page=="Historical Shocks":
     render_scenario("history",page_title,fig_style,draw_is_lm,draw_pc,ZOOM_CONFIG)

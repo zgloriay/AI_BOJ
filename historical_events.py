@@ -2,15 +2,12 @@
 from dataclasses import dataclass
 from datetime import date
 from functools import lru_cache
-from pathlib import Path as File
-from types import SimpleNamespace
 
-from calibrate_boj import calibrate, read_rows
-from config import BASELINE_DATE, get_baseline
+from calibrate_boj import calibrate
+from config import WINDOWS, assumptions, get_reference, rows
 from model import Parameters
 from scenario_engine import Baseline, Path, quarter_add
 
-MASTER = File(__file__).with_name("BOJ_Master_Dataset.csv")
 d = date.fromisoformat
 CRISIS = "https://www.boj.or.jp/en/mopo/outline/cfc.htm"
 DEC08 = "https://www.boj.or.jp/en/mopo/mpmsche_minu/minu_2008/g081219.pdf"
@@ -61,22 +58,20 @@ EVENTS = (
 )
 
 
-@lru_cache(maxsize=1)
-def rows():
-    return read_rows(MASTER)
+def historical_events():
+    lo,hi=WINDOWS["historical"]
+    return tuple(e for e in EVENTS if lo<=e.pre_event.year and
+                 quarter_add(e.start,e.horizon-1).year<=hi)
 
 
-def original_baseline():
-    return Baseline("Original Japan baseline · 2026 Q1", get_baseline(),
-                    float(rows()[BASELINE_DATE]["JGB_10Y_Yield"]))
+def period_baseline(kind="future"):
+    ref=get_reference(kind)
+    return Baseline(ref.name,ref.params,ref.long_annual)
 
 
 @lru_cache(maxsize=len(EVENTS))
 def historical_baseline(event):
-    original = get_baseline()
-    values = calibrate(rows(), SimpleNamespace(
-        date=event.pre_event, beta=original.beta, eta=original.eta, mu=original.mu,
-        money=1., hours=16, gov_share=None, labor_share=None, expected_annual_pct=None))
+    values = calibrate(rows(), assumptions(event.pre_event))
     return Baseline(f"Japan pre-event · {event.pre_event:%Y-%m}",
                     Parameters(**values["parameters"]), float(rows()[event.pre_event]["JGB_10Y_Yield"]))
 

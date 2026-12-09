@@ -53,7 +53,7 @@ def government_share(t, sources):
     raise ValueError(f"No ESRI spending data for {t}; pass --gov-share")
 
 
-def calibrate(rows, a):
+def quarter_inputs(rows, a):
     t = a.date
     if t not in rows or t.month not in (1, 4, 7, 10) or t.day != 1:
         raise ValueError("Choose an available quarter-start date (YYYY-MM-DD)")
@@ -86,6 +86,14 @@ def calibrate(rows, a):
             0 < a.beta <= 1 and a.eta > 1 and 0 < a.mu < 1 and a.money > 0
             and y_base > 0 and cpi_base > 0 and 1+i-pi > 0):
         raise ValueError("Invalid structural inputs, baseline indices or gross real rate")
+    return {"gov_share":gov, "labor_share":labor, "expected_annual_pct":exp,
+            "gdp_index_base":y_base, "cpi_index_base":cpi_base,
+            "short":i, "inflation_expectation":pi}
+
+
+def fit_normalized_equilibrium(a, gov, labor, i, pi):
+    """Recover structural parameters from quarterly targets with Y=P=1."""
+    y = price = 1.
     g = y * gov
     a1 = y / labor
     a2 = 4 * (1+i-pi) * math.sqrt(a.beta*(y-g)/(2+a.beta))
@@ -101,13 +109,22 @@ def calibrate(rows, a):
     if not all(math.isclose(getattr(eq,key),val,abs_tol=1e-8) for key,val in targets.items()
                ) or not all(abs(v)<1e-8 for v in errors.values()):
         raise ValueError("Equilibrium failed baseline checks")
+    return p, eq, targets, errors
+
+
+def calibrate(rows, a):
+    values = quarter_inputs(rows, a)
+    gov, labor, exp = (values[k] for k in ("gov_share","labor_share","expected_annual_pct"))
+    p, eq, targets, errors = fit_normalized_equilibrium(
+        a, gov, labor, values["short"], values["inflation_expectation"])
+    t = a.date
     return {"date": t.isoformat(), "model_period": "quarter",
             "assumptions": "Beta, eta and mu are model inputs. Money, GDP and CPI are normalized by default. Baseline fit is by construction.",
             "inputs": {"gov_share": gov, "labor_share": labor, "expected_annual_pct": exp,
                        "available_hours_per_day": a.hours if a.labor_share is None else None},
             "expectations_source": "prior-quarter Nakajima" if a.expected_annual_pct is None else "user supplied annual rate",
-            "gdp_index_base": y_base, "cpi_index_base": cpi_base,
-            "annual_policy_rate_pct": float(r["BOJ_Policy_Rate_Proxy"]),
+            "gdp_index_base": values["gdp_index_base"], "cpi_index_base": values["cpi_index_base"],
+            "annual_policy_rate_pct": float(rows[t]["BOJ_Policy_Rate_Proxy"]),
             "parameters": asdict(p), "equilibrium_quarterly_decimal_rates": asdict(eq),
             "targets": targets, "residuals": errors}
 

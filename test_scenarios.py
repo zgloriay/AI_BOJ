@@ -3,18 +3,29 @@ from dataclasses import replace
 from datetime import date
 
 from historical_events import (EVENTS, actual_policy, event_shocks, historical_baseline,
-                               no_change_policy, observed, original_baseline)
+                               no_change_policy, observed, period_baseline)
+from config import get_reference
+from historical_events import historical_events
 from model import solve
 from scenario_engine import Path, annual_pct, metric, quarter_add, simulate, solve_target
 
 
 class Scenarios(unittest.TestCase):
     def setUp(self):
-        self.b = original_baseline()
+        self.b = period_baseline()
         self.start = date(2026,4,1)
 
     def run_path(self, shocks=(), policies=(), horizon=4):
         return simulate(self.b, self.start, horizon, shocks, policies)
+
+    def test_reference_windows(self):
+        historical, future = (get_reference(k) for k in ("historical", "future"))
+        self.assertEqual((len(historical.quarters), historical.quarters[0], historical.quarters[-1]),
+                         (68, date(2000,1,1), date(2016,10,1)))
+        self.assertEqual((len(future.quarters), future.quarters[0], future.quarters[-1]),
+                         (10, date(2024,1,1), date(2026,4,1)))
+        self.assertNotAlmostEqual(solve(historical.params).i,solve(future.params).i)
+        self.assertEqual(historical_events(),EVENTS[:2])
 
     def test_zero_shock_reproduces_base(self):
         eq = solve(self.b.params)
