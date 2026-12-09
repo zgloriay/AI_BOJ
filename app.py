@@ -437,9 +437,9 @@ def shock_controls():
         st.session_state.shocks[key]=st.slider(label,min_value=low,max_value=high,
             value=float(max(low,min(high,st.session_state.shocks[key]))),step=step,key="shock_"+key,**extra)
     left,right=st.columns(2)
-    left.button("Reset to Historical Baseline",key="reset_historical",on_click=reset_shocks,
+    left.button("Historical",key="reset_historical",on_click=reset_shocks,
                 args=("historical",),use_container_width=True)
-    right.button("Reset to Future Baseline",key="reset_future",on_click=reset_shocks,
+    right.button("Future",key="reset_future",on_click=reset_shocks,
                  args=("future",),use_container_width=True)
     st.caption(f"Active: {reference.name} · {reference.coverage}")
 
