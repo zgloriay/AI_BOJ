@@ -1,4 +1,5 @@
 """Streamlit controls and comparisons for the structural scenario engine."""
+from contextlib import nullcontext
 from datetime import date
 from math import isfinite
 
@@ -95,13 +96,15 @@ def transmission_panel(key, first, seed=(), include_announcement=True):
 
 
 def future_baseline_form(original, params, scenario_error):
-    st.subheader("Save a future baseline")
     st.caption("Uses this solved Main Model scenario as the reference. You can also schedule later changes. "
                "Saved baselines stay in this browser session.")
-    with st.expander("Optional baseline path"):
+    if message := st.session_state.pop("baseline_saved_message", None):
+        st.success(message)
+    paths = ()
+    path_error = None
+    if st.checkbox("Schedule additional baseline changes", key="save_with_path"):
         st.caption("For example, schedule A₂ at announcement and A₁ when adoption begins. "
                    "Keep those changes out of the later shock list unless you intend to add a second shock.")
-        path_error = None
         try:
             paths = path_editor("save_baseline_path",date(2026,7,1))
         except ValueError as exc:
@@ -126,7 +129,8 @@ def future_baseline_form(original, params, scenario_error):
                     st.error(f"Future baseline could not be saved: {exc}")
                     return
             st.session_state.setdefault("future_baselines",{})[name]=candidate
-            st.success(f"Saved {name}. Select it in Main Model’s Quarterly simulation or Possible Future Shocks.")
+            st.session_state.baseline_saved_message = f"Saved {name}. Load it from the Main Model sidebar or select it in Possible Future Shocks."
+            st.rerun()
 
 
 @st.cache_data(show_spinner=False,max_entries=64)
@@ -165,6 +169,54 @@ def policy_controls(key,start,horizon):
     return policies,(lever,(low,high),goal,target,evaluation)
 
 
+def slider_shock_paths(baseline, values, start, duration, shape):
+    sizes = dict(values)
+    # The sidebar sets β as a level. The quarterly engine takes a change in percentage points.
+    sizes["beta"] = 100 * (sizes["beta"] - baseline.params.beta)
+    return tuple(Path(channel, size, start, duration, shape)
+                 for channel, size in sizes.items() if size != 0)
+
+
+def main_policy_controls(start, horizon):
+    mode = st.radio("Policy response", ["Shock only", "Forward simulation", "Solve for a target"],
+                    horizontal=True, key="main_policy_mode")
+    if mode == "Shock only":
+        return (), None
+
+    quarters = [quarter_add(start, t) for t in range(horizon)]
+    first = st.selectbox("Policy starts", quarters, format_func=quarter_label, key="main_policy_start")
+    duration = st.slider("Policy duration (quarters)", 1, 40, 4, key="main_policy_duration")
+    bounds = {"overnight": (-100., 100.), "money": (-20., 20.), "fiscal": (-20., 20.)}
+    if mode == "Forward simulation":
+        monetary = st.radio("Monetary policy", ["No change", "overnight", "money"],
+                            format_func=lambda x: INSTRUMENTS.get(x, x), horizontal=True, key="main_monetary")
+        instruments = [] if monetary == "No change" else [monetary]
+        if st.checkbox("Change government purchases", key="main_fiscal"):
+            instruments.append("fiscal")
+        policies = []
+        for instrument in instruments:
+            low, high = bounds[instrument]
+            size = st.slider(INSTRUMENTS[instrument], low, high, 0., step=0.25, key="main_size_"+instrument)
+            policies.append(Path(instrument, size, first, duration))
+        return tuple(policies), None
+
+    a, b = st.columns(2)
+    goal = a.selectbox("Objective", list(METRICS), format_func=METRICS.get, key="main_goal")
+    target = b.number_input(METRICS[goal], value=0., format="%.3f", key="main_target_"+goal)
+    instrument = a.selectbox("Instrument to solve for", list(INSTRUMENTS),
+                             format_func=INSTRUMENTS.get, key="main_instrument")
+    evaluation = b.selectbox("Evaluate target in", quarters, index=quarters.index(first),
+                             format_func=quarter_label, key="main_evaluation")
+    low, high = bounds[instrument]
+    with st.expander("Solver bounds and fixed policies"):
+        a, b = st.columns(2)
+        low = a.number_input("Minimum policy change", value=low, key="main_low_"+instrument)
+        high = b.number_input("Maximum policy change", value=high, key="main_high_"+instrument)
+        fixed = path_editor("main_fixed_policies", start, policy=True) if st.checkbox(
+            "Include other fixed policy actions", key="main_has_fixed") else ()
+    return fixed, (Path(instrument, 0., first, duration), (low, high), goal, target, quarters.index(evaluation))
+
+
 def table_for(path, anchor, name):
     for r in path:
         yield {"Quarter":r.quarter,"Scenario":name,"GDP index":100*r.eq.y/anchor.y,
@@ -177,7 +229,7 @@ def table_for(path, anchor, name):
                "Maximum equation residual":r.residual}
 
 
-def render_scenario(kind, page_title, fig_style, draw_is_lm, draw_pc, zoom):
+def render_scenario(kind, page_title, fig_style, draw_is_lm, draw_pc, zoom, *, slider_baseline=None, slider_values=None):
     historical=kind=="history"
     main=kind=="main"
     key=kind+"_"
@@ -208,25 +260,20 @@ def render_scenario(kind, page_title, fig_style, draw_is_lm, draw_pc, zoom):
             for when,instrument,value,url in event.decisions:
                 st.markdown(f"- {when} · {instrument}: {value} ([BOJ decision]({url}))")
     else:
-        choices={original.name:original}
         if main:
-            historical_reference=period_baseline("historical")
-            choices[historical_reference.name]=historical_reference
-        choices.update({name: saved for name, saved in st.session_state.get("future_baselines", {}).items()
-                        if name not in choices})
-        baseline=choices[st.selectbox("Starting baseline" if main else "Future baseline",
-                                      list(choices),key=key+"baseline")]
-        if main:
-            if baseline.name == original.name:
-                st.caption(get_reference("future").coverage)
-            elif baseline.name == historical_reference.name:
-                st.caption(get_reference("historical").coverage)
-            else:
-                st.caption("Saved from the Main Model’s Quick equilibrium view.")
+            st.subheader("Quarterly policy simulation")
+            baseline = slider_baseline
+            st.caption(f"Uses the sidebar sliders and {baseline.name}. "
+                       "The diagrams above show the immediate shock. Compare policy responses by quarter below.")
         else:
+            choices = {original.name: original, **st.session_state.get("future_baselines", {})}
+            baseline = choices[st.selectbox("Future baseline", list(choices), key=key+"baseline")]
             st.caption(f"Default future reference: {get_reference('future').coverage}.")
         a,b=st.columns(2)
-        first=quarter_of(min((p.announcement or p.start for p in baseline.paths),default=date(2026,7,1)))
+        default_start = date(2026,7,1)
+        if main and baseline.name == period_baseline("historical").name:
+            default_start = quarter_add(get_reference("historical").quarters[-1], 1)
+        first=quarter_of(min((p.announcement or p.start for p in baseline.paths),default=default_start))
         start=quarter_of(a.date_input("Simulation start (uses the selected quarter)",value=first,
                                       key=key+baseline.name+"_start"))
         horizon=b.slider("Simulation horizon (quarters)" if main else "Forecast horizon (quarters)",
@@ -234,14 +281,15 @@ def render_scenario(kind, page_title, fig_style, draw_is_lm, draw_pc, zoom):
         if baseline.paths and start>first:
             st.info(f"Start by {quarter_label(first)} to include the first saved baseline change and its effects.")
             return
-        preset="Custom / no preset"
-        seed=()
         if main:
-            st.subheader("Build your shock path")
-            st.caption("Add a row for each change. Combine current or expected productivity, money supply, "
-                       "government purchases, expected inflation or the discount factor. "
-                       "Use percent changes for productivity, money and purchases, and percentage points "
-                       "for quarterly expected inflation and the discount factor.")
+            shape = st.radio("Shock path", ["Temporary", "Permanent", "Decaying"],
+                             format_func=lambda x: "Persistent" if x == "Permanent" else x,
+                             horizontal=True, key="main_shape")
+            duration = 1
+            if shape != "Permanent":
+                label = "Half-life (quarters)" if shape == "Decaying" else "Shock duration (quarters)"
+                duration = st.slider(label, 1, 40, 4 if shape == "Decaying" else 1, key="main_length_"+shape)
+            shocks = slider_shock_paths(baseline, slider_values, start, duration, shape)
         else:
             presets=["AI adoption","Oil price increase",
                      "Lower consumer confidence","Global recession","Capacity loss","Custom / no preset"]
@@ -257,17 +305,15 @@ def render_scenario(kind, page_title, fig_style, draw_is_lm, draw_pc, zoom):
             if baseline!=original and preset!="Custom / no preset":
                 st.caption("The preset is added on top of the saved baseline path. Choose Custom / no preset to avoid repeating a saved shock.")
             st.caption("Each preset is an editable change to class parameters. For example, an oil-price increase is represented by higher expected inflation.")
-        try:
-            shocks=transmission_panel(key+preset+start.isoformat(),start,seed)
-            if any(quarter_of(s.announcement or s.start)<start for s in shocks):
-                raise ValueError("Start the simulation by the earliest shock or announcement quarter.")
-            if main and any(quarter_of(s.announcement or s.start)>=quarter_add(start,horizon) for s in shocks):
-                raise ValueError("Start each shock or its announcement within the simulation horizon.")
-        except ValueError as exc:
-            st.info(str(exc))
-            return
+            try:
+                shocks=transmission_panel(key+preset+start.isoformat(),start,seed)
+                if any(quarter_of(s.announcement or s.start)<start for s in shocks):
+                    raise ValueError("Start the simulation by the earliest shock or announcement quarter.")
+            except ValueError as exc:
+                st.info(str(exc))
+                return
     try:
-        policies,target=policy_controls(key,start,horizon)
+        policies,target=main_policy_controls(start,horizon) if main else policy_controls(key,start,horizon)
         if any(quarter_of(p.start)<start or p.start>=quarter_add(start,horizon) for p in policies):
             raise ValueError("Start each chosen policy within the simulation horizon.")
         with st.spinner("Solving structural equilibria…"):
@@ -313,40 +359,43 @@ def render_scenario(kind, page_title, fig_style, draw_is_lm, draw_pc, zoom):
     if historical:
         records.extend({**row,"Scenario":"Observed Japan"} for row in observed(event))
     data=pd.DataFrame(records)
-    field=st.selectbox("Chart variable",PLOT_FIELDS,key=key+"field")
-    fig=go.Figure()
-    for name,series in data.groupby("Scenario",sort=False):
-        if series[field].notna().any():
-            fig.add_trace(go.Scatter(x=series["Quarter"].map(quarter_label),y=series[field],name=name,
-                                     mode="lines+markers",line={"dash":"dot" if name=="Observed Japan" else "solid"}))
-    fig.update_yaxes(title_text=field)
-    st.plotly_chart(fig_style(fig),use_container_width=True,key=key+"timeseries")
-    st.caption("Price is an index; inflation is the change from the previous quarter. Rates are annual equivalents. "
-               "Investment is the current expenditure flow in model units."
-               + (" Observed data are validation series." if historical else ""))
-    t=0
-    if horizon>1:
-        t=st.select_slider("Equilibrium quarter",options=list(range(horizon)),value=horizon-1,
-                           format_func=lambda t:quarter_label(quarter_add(start,t)),key=key+"diagram_when")
-    else:
-        st.caption(f"Equilibrium quarter · {quarter_label(start)}")
-    choice=st.selectbox("Compare against the selected baseline",list(paths)[1:],key=key+"diagram_series")
-    r0,r1=reference[t],paths[choice][t]
-    r_shock=shock_only[t]
-    if not user_error:
+    with st.expander("Compare quarterly paths") if main else nullcontext():
+        field=st.selectbox("Chart variable",PLOT_FIELDS,key=key+"field")
+        fig=go.Figure()
+        for name,series in data.groupby("Scenario",sort=False):
+            if series[field].notna().any():
+                fig.add_trace(go.Scatter(x=series["Quarter"].map(quarter_label),y=series[field],name=name,
+                                         mode="lines+markers",line={"dash":"dot" if name=="Observed Japan" else "solid"}))
+        fig.update_yaxes(title_text=field)
+        st.plotly_chart(fig_style(fig),use_container_width=True,key=key+"timeseries")
+        st.caption("Price is an index; inflation is the change from the previous quarter. Rates are annual equivalents. "
+                   "Investment is the current expenditure flow in model units."
+                   + (" Observed data are validation series." if historical else ""))
+        t=0
+        if horizon>1:
+            t=st.select_slider("Equilibrium quarter",options=list(range(horizon)),value=0 if main else horizon-1,
+                               format_func=lambda t:quarter_label(quarter_add(start,t)),key=key+"diagram_when")
+        else:
+            st.caption(f"Equilibrium quarter · {quarter_label(start)}")
+        choice=st.selectbox("Compare against the selected baseline",list(paths)[1:],key=key+"diagram_series")
+        r0,r1=reference[t],paths[choice][t]
+        r_shock=shock_only[t]
+        if not user_error:
+            a,b=st.columns(2)
+            a.metric("Shock-only GDP vs baseline",f"{100*(r_shock.eq.y/r0.eq.y-1):+.2f}%")
+            b.metric("User policy GDP vs shock only",f"{100*(user_path[t].eq.y/r_shock.eq.y-1):+.2f}%")
         a,b=st.columns(2)
-        a.metric("Shock-only GDP vs baseline",f"{100*(r_shock.eq.y/r0.eq.y-1):+.2f}%")
-        b.metric("User policy GDP vs shock only",f"{100*(user_path[t].eq.y/r_shock.eq.y-1):+.2f}%")
-    a,b=st.columns(2)
-    a.markdown("**IS–LM equilibrium**")
-    b.markdown("**Price-setting schedule**")
-    a.plotly_chart(draw_is_lm(r0.eq,r1.eq,r0.params,r1.params),use_container_width=True,config=zoom,key=key+"islm")
-    b.plotly_chart(draw_pc(r0.eq,r1.eq,r0.params,r1.params),use_container_width=True,config=zoom,key=key+"prices")
-    st.caption("At a policy rate target, the plotted LM curve uses the money supply that clears the market at that target.")
+        a.markdown("**IS–LM equilibrium**")
+        b.markdown("**Price-setting schedule**")
+        a.plotly_chart(draw_is_lm(r0.eq,r1.eq,r0.params,r1.params),use_container_width=True,config=zoom,key=key+"islm")
+        b.plotly_chart(draw_pc(r0.eq,r1.eq,r0.params,r1.params),use_container_width=True,config=zoom,key=key+"prices")
+        st.caption("At a policy rate target, the plotted LM curve uses the money supply that clears the market at that target.")
     with st.expander("Quarterly results, policy quantities and validation"):
         st.dataframe(data,hide_index=True,use_container_width=True)
         st.download_button("Download comparison CSV",data.to_csv(index=False),file_name=f"ai_boj_{kind}.csv",mime="text/csv")
         st.caption("If you set an overnight target, the broad-money value is the amount implied by market clearing.")
+    if main:
+        return
     with st.expander("Class equations"):
         st.latex(r"Y=C+K+G,\qquad r=i-\pi^e,\qquad Y=A_1L")
         st.latex(r"\frac{M}{P}=\frac{\lambda Y}{1+i}")

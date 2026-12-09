@@ -408,15 +408,18 @@ def draw_pc(base,scen,p0,p1,mini=False):
 
 if "baseline_kind" not in st.session_state:
     st.session_state.baseline_kind="future"
-reference=get_reference(st.session_state.baseline_kind)
-baseline=reference.params
+kind = st.session_state.baseline_kind
+active_baseline = st.session_state.get("active_saved_baseline") or period_baseline(kind)
+baseline = active_baseline.params
+coverage = "Saved in this session" if kind == "saved" else get_reference(kind).coverage
 if "shocks" not in st.session_state:
     st.session_state.shocks={"a1":0.,"a2":0.,"money":0.,"g":0.,"pi_e":0.,"beta":baseline.beta}
 
 
-def reset_shocks(kind):
+def reset_shocks(kind, saved=None):
     st.session_state.baseline_kind=kind
-    params=get_reference(kind).params
+    st.session_state.active_saved_baseline = saved
+    params = saved.params if saved else get_reference(kind).params
     for key in st.session_state.shocks:
         # beta is a level (baseline 0.9975); every other shock is a change from zero.
         reset_value=params.beta if key=="beta" else 0.0
@@ -449,12 +452,18 @@ def shock_controls():
         f'}}</style>',
         unsafe_allow_html=True,
     )
+    st.caption("Reset to baseline")
     left,right=st.columns(2)
     left.button("Historical",key="reset_historical",on_click=reset_shocks,
-                args=("historical",),use_container_width=True)
+                args=("historical",),type="primary" if kind=="historical" else "secondary",use_container_width=True)
     right.button("Future",key="reset_future",on_click=reset_shocks,
-                 args=("future",),use_container_width=True)
-    st.caption(f"Active: {reference.name} · {reference.coverage}")
+                 args=("future",),type="primary" if kind=="future" else "secondary",use_container_width=True)
+    saved = st.session_state.get("future_baselines", {})
+    if saved:
+        with st.expander("Load a saved baseline"):
+            name = st.selectbox("Saved baseline", list(saved))
+            st.button("Load baseline", on_click=reset_shocks, args=("saved", saved[name]))
+    st.caption(f"Active: {active_baseline.name} · {coverage}")
 
 
 def baseline_parameter_table(p):
@@ -480,10 +489,10 @@ def baseline_parameter_table(p):
         rows+=f'<tr><td colspan="3" style="text-align:left;font-weight:750;color:{PAL["head"]};padding-top:11px;border-bottom:2px solid {PAL["line"]}">{title}</td></tr>'
         rows+="".join(f'<tr><td>{sym}</td><td style="color:{PAL["ink"]}">{name}</td><td>{val}</td></tr>' for sym,name,val in items)
     st.markdown(f'<table class="boj-table">{rows}</table>',unsafe_allow_html=True)
-    st.markdown(f'<div class="boj-note">{html.escape(reference.name)} · {html.escape(reference.coverage)}</div>',unsafe_allow_html=True)
+    st.markdown(f'<div class="boj-note">{html.escape(active_baseline.name)} · {html.escape(coverage)}</div>',unsafe_allow_html=True)
 
 
-def render_quick_equilibrium():
+def render_main_model():
     with st.sidebar:
         shock_controls()
         with st.expander("Baseline parameters"):
@@ -534,7 +543,11 @@ def render_quick_equilibrium():
         st.caption("Maximum baseline equation residual: " + f"{max(abs(v) for v in baseline_checks(baseline,eq0).values()):.2e}")
     st.markdown('''<div class="boj-note">Charting convention: LM holds each scenario’s equilibrium price fixed; PC holds the corresponding scenario’s investment/interest conditions fixed. Model equilibria are solved jointly. The selected period baseline is reverse-calibrated to average quarterly Japanese targets. Scenario changes are model results.</div>''',unsafe_allow_html=True)
 
-    future_baseline_form(period_baseline(), par1, scenario_error)
+    with st.expander("Save a baseline"):
+        future_baseline_form(period_baseline(), par1, scenario_error)
+    if not scenario_error:
+        render_scenario("main", page_title, fig_style, draw_is_lm, draw_pc, ZOOM_CONFIG,
+                        slider_baseline=active_baseline, slider_values=st.session_state.shocks)
 
 
 if "_pending_nav" in st.session_state:
@@ -556,7 +569,7 @@ if page.startswith("Home"):
         <div class="boj-eyebrow">Welcome</div>
         <div class="boj-hero-title">Explore how Japan’s economy responds to shocks and policy</div>
         <div class="boj-hero-text">This simulator is built on a two-period IS–LM model with partially sticky prices,
-        calibrated to Japanese data. Run a quick equilibrium experiment or build a custom quarterly simulation in the
+        calibrated to Japanese data. Adjust the shock sliders, then use the same settings to compare quarterly policies in the
         Main Model. Replay documented episodes from Japan’s history against observed data, or start with a future shock preset.</div>
         <div class="boj-hero-note">Every result comes from the same equilibrium solver. Each quarter is solved as its own
         equilibrium, so these are scenario comparisons, not forecasts.</div>
@@ -565,8 +578,8 @@ if page.startswith("Home"):
     st.markdown('<div class="boj-section">Where would you like to start?</div>',unsafe_allow_html=True)
     st.caption("New here? Begin with the Main Model, then replay history, then look ahead. You can also jump straight to any page.")
     destinations=[
-        ("home_model","Main Model — IS–LM","Build a scenario","Run a quick equilibrium check or build your own quarterly experiment.",
-         ["Combine and schedule changes across the six shock channels",
+        ("home_model","Main Model — IS–LM","Build a scenario","Adjust the sliders to see the equilibrium, then compare quarterly policies.",
+         ["Switch between historical and future baselines and combine six shocks",
           "Test a policy or solve for the change needed to reach a target",
           "Save a quick equilibrium as a baseline for later scenarios"],"Open the Main Model  →"),
         ("home_history","Historical Shocks","Step 2 · Replay","Replay documented episodes and compare them with what actually happened.",
@@ -596,16 +609,11 @@ if page.startswith("Home"):
         with column:
             flow="" if position==len(workflow)-1 else " flow"
             st.markdown(f'<div class="boj-step{flow}"><div class="boj-step-num">{num}</div><div class="boj-step-title">{title}</div><div class="boj-step-text">{text}</div></div>',unsafe_allow_html=True)
-    st.caption("Use Quarterly simulation in the Main Model to start from scratch. The Historical and Future pages provide event assumptions and presets.")
+    st.caption("Start a custom experiment with the Main Model sliders. The Historical and Future pages provide event assumptions and presets.")
 
 elif page.startswith("Main"):
     page_title("Main Model — IS–LM","Build a custom scenario with the structural IS–LM model","⌁")
-    mode=st.radio("Simulation mode",["Quarterly simulation","Quick equilibrium"],
-                  horizontal=True,key="main_view")
-    if mode=="Quarterly simulation":
-        render_scenario("main",page_title,fig_style,draw_is_lm,draw_pc,ZOOM_CONFIG)
-    else:
-        render_quick_equilibrium()
+    render_main_model()
 
 elif page=="Historical Shocks":
     render_scenario("history",page_title,fig_style,draw_is_lm,draw_pc,ZOOM_CONFIG)
