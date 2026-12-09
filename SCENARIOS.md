@@ -1,30 +1,13 @@
-# Structural event and policy simulation
+# Class IS–LM scenarios
 
-Each quarter re-solves the course model jointly. The goods market includes an additive net external demand wedge; the price equation multiplies real marginal cost by one plus the cost wedge. The financing wedge is applied symmetrically to the Euler and investment conditions:
-```
-Y = C + K + G + NX
-r_fin = i - expected_inflation + financing_wedge
-K = A2² / [16 (1 + r_fin)²]
-C2 = A2 sqrt(K) / 2
-1/C = beta (1 + r_fin)/C2
-Y = A1 L
-P = mu P_sticky / [1 - (1-mu) eta/(eta-1) (1 + cost_wedge) chi C / (A1-Y)]
-M/P = lambda Y / (1+i)
-```
-All comparisons start from the same initial state for the selected experiment. Lagged prices partly feed into the sticky price anchor; previous incremental JGB holdings run off by a fixed share. These are assumed transition rules. Consumption, investment and jobs are solved anew each quarter; there is no capital accumulation, endogenous expectation formation, external balance or banking model. Inflation is the quarterly change in the price level. An A₂ announcement can enter before implementation; a later A₁ path is a separate change. Oil shocks enter through marginal costs, lower confidence through the saving preference, recession through external demand, foreign yields through a financing spread, and capacity loss through A₁. Contributions to a common shock channel are added before solving the equations jointly.
+The Historical Shocks and Possible Future Shocks pages use the course model. Change current productivity (A₁), expected future productivity (A₂), the money supply (M), government purchases (G), expected inflation (πᵉ) or the discount factor (β). For policy experiments, change money or government purchases directly; alternatively, set an overnight rate and let the model solve for the money supply required to support it. A fixed overnight rate and an externally fixed money supply cannot be chosen together.
 
-| User-selected instrument | Closure and transmission |
-| --- | --- |
-| Overnight target | Short rate fixed at the requested rate; broad money adjusts to clear the money market. |
-| OMO | A net liquidity balance changes modeled reserves and, via a separate assumption, broad money. |
-| QE / QQE | Incremental net additions build a JGB holdings stock. Its stock effect changes the term premium; a reserve-creation channel is separate. Under an overnight peg, the money supply adjusts to the rate rather than counting the extra reserves a second time. |
-| YCC | Sets an annual upper yield ceiling. If it binds, solve for JGB purchases (up to ¥100tn per quarter in this model). It cannot overlap a fixed QE purchase flow. |
-| Government purchases | Adjusts G; no tax or debt feedback. |
+Each quarter has a separate equilibrium. The sticky-price reference is fixed throughout a scenario. There is no lagged price rule, modeled central-bank balance sheet, JGB holdings runoff or long-term yield channel. Temporary, permanent, decaying and custom paths describe the changes you set. Quarter-on-quarter inflation is calculated from successive solved price levels, with the first quarter compared to the baseline. This is comparative statics with a schedule of inputs, not a forecast.
 
-The annual long-rate proxy is the pre-event/baseline observed JGB yield plus the term-premium shift plus overnight-to-long pass-through times the short-rate change. The private financing wedge is the configured share of the quarterly equivalent of the term-premium shift; the short rate already enters the model directly. The term-premium shift includes the external financing shock and the JGB stock effect. Reserve amounts are in ¥tn; broad money remains in normalized units. Rates displayed as annual use effective annual equivalents of the quarterly model rates. Dated flows and rate changes are weighted by days active. YCC is applied as a level. The historical 2022 Q4 ceiling is an explicit day-weighted approximation of the regime change. Target solving searches for a feasible crossing within user bounds, choosing the smallest absolute magnitude among crossings found; it is not a global optimizer.
+## Historical Shocks
 
-The **Historical Baseline** uses 68 quarters from 2000 Q1–2016 Q4. The **Future Baseline** uses 10 quarters from 2024 Q1–2026 Q2, the latest complete data in the checked-in master. Each baseline averages quarterly government spending shares, labor shares, converted short rates and converted lagged inflation expectations, then reverse-calibrates one consistent equilibrium with normalized GDP, prices and money. The long rate is the window-average observed 10-year JGB yield. The Main Model reset buttons switch the active reference and clear all shocks.
+The window-average benchmark uses 68 quarters, 2000 Q1–2016 Q4. Each replay starts from its own pre-event reference: 2008 Q2 for the global financial crisis and 2014 Q3 for the later oil-price decline. The 2008 preset uses a decline in expected future productivity and can replay documented BOJ overnight rate cuts. The 2014 preset uses lower expected inflation, with the announced QQE decisions shown for context. Both presets are adjustable illustrations rather than measured shock sizes. Observed Japanese GDP, CPI and short rates are shown separately. JGB purchase or YCC amounts are not converted into money or long-term rates; a user-chosen money response is a hypothetical comparison.
 
-Historical Shocks displays the historical period benchmark separately from the event-specific replay reference. Each replay and its alternatives start from the same pre-event quarter (2008 Q2 or 2014 Q3) so observed outcomes can be indexed to the correct period. The 2022 replay definition is retained for testing but does not appear in the 2000–2016 event menu. The app links to BOJ decisions and identifies omitted measures. The 2008 replay models announced outright purchase increments as net additions; the 2014 replay uses the incremental JGB holdings guideline. Neither reconstructs realized flows. Observations from the checked-in master are used for validation and are never imposed on model paths. The source inputs include revised data and reconstructed early expectations; the replay is not a real-time forecast. See [JAPAN.md](JAPAN.md) for quarter calibration.
+## Possible Future Shocks
 
-All newly added transmission coefficients are editable scenario assumptions, not empirical estimates. Defaults are in `scenario_engine.py`; vary them under **Transmission assumptions and sensitivity**. The application checks market clearing, price setting, production and household/investment optimality each quarter. For historical comparisons, the observed GDP and CPI are indexed to the same pre-event reference as the model. The short-rate observation is the project’s policy-rate proxy. No observed consumption, investment or labor overlays are supplied by the comparison table.
+Start from the reference calibrated to 2024 Q1–2026 Q2 or a saved Main Model scenario. Presets are editable changes to class parameters; for example, AI adoption raises A₂ then A₁, and an oil-price increase is represented by higher expected inflation. For target-based exercises, choose a policy lever, a desired outcome and bounds for the policy size. The solver searches for a feasible match within those bounds. See [JAPAN.md](JAPAN.md) for data and baseline calibration.

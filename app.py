@@ -597,7 +597,7 @@ elif page.startswith("Main"):
         st.caption("Maximum baseline equation residual: " + f"{max(abs(v) for v in baseline_checks(baseline,eq0).values()):.2e}")
     st.markdown('''<div class="boj-note">Charting convention: LM holds each scenario’s equilibrium price fixed; PC holds the corresponding scenario’s investment/interest conditions fixed. Model equilibria are solved jointly. The selected period baseline is reverse-calibrated to average quarterly Japanese targets. Scenario changes are model results.</div>''',unsafe_allow_html=True)
 
-    future_baseline_form(period_baseline(), par1, scenario_error, reference.long_annual)
+    future_baseline_form(period_baseline(), par1, scenario_error)
 
 elif page=="Historical Shocks":
     render_scenario("history",page_title,fig_style,draw_is_lm,draw_pc,ZOOM_CONFIG)

@@ -7,14 +7,13 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from config import get_reference
-from historical_events import EVENTS, actual_policy, event_shocks, historical_baseline, historical_events, no_change_policy, observed, period_baseline
+from historical_events import actual_policy, event_shocks, historical_baseline, historical_events, observed, period_baseline
 from model import solve
-from scenario_engine import (Baseline, CHANNELS, INSTRUMENTS, METRICS, Path, Transmission,
+from scenario_engine import (Baseline, CHANNELS, INSTRUMENTS, METRICS, Path,
                              annual_pct, quarter_add, simulate, solve_target)
 
 PLOT_FIELDS = ("GDP index", "Price index", "Inflation (% q/q)", "Consumption (model units)",
-               "Investment (model units)", "Labor (% of available time)", "Short rate (% annual)",
-               "Long rate (% annual)")
+               "Investment (model units)", "Labor (% of available time)", "Short rate (% annual)")
 
 
 def quarter_of(value):
@@ -69,7 +68,7 @@ def path_editor(key, first, seed=(), policy=False):
     return tuple(paths)
 
 
-def future_baseline_form(original, params, scenario_error, long_annual):
+def future_baseline_form(original, params, scenario_error):
     st.subheader("Save a future baseline")
     st.caption("Uses this solved Main Model scenario as the reference. You can also schedule later changes. "
                "Saved baselines stay in this browser session.")
@@ -89,7 +88,7 @@ def future_baseline_form(original, params, scenario_error, long_annual):
         if not name or name==original.name:
             st.error("Enter a different name for your future baseline.")
         else:
-            candidate=Baseline(name,params,long_annual,paths)
+            candidate=Baseline(name,params,paths)
             if paths:
                 first=min(quarter_of(p.announcement or p.start) for p in paths)
                 last=max(quarter_add(quarter_of(p.start),max(1,len(p.custom) if p.shape=="Custom" else p.duration)-1)
@@ -105,8 +104,8 @@ def future_baseline_form(original, params, scenario_error, long_annual):
 
 
 @st.cache_data(show_spinner=False,max_entries=64)
-def run(baseline,start,horizon,shocks=(),policy=(),assumptions=Transmission()):
-    return simulate(baseline,start,horizon,shocks,policy,assumptions)
+def run(baseline,start,horizon,shocks=(),policy=()):
+    return simulate(baseline,start,horizon,shocks,policy)
 
 
 @st.cache_data(show_spinner=False,max_entries=32)
@@ -114,31 +113,11 @@ def target_run(*args):
     return solve_target(*args)
 
 
-def assumptions_editor(prefix):
-    defaults=Transmission()
-    controls = (
-        ("price_carry","Lagged price pass-through",0.,1.),
-        ("runoff","JGB holdings runoff per quarter",0.,1.),
-        ("broad_money_per_tn","Broad money response (% per ¥tn of reserves)",0.,1.),
-        ("qe_base_per_tn","Reserve creation (¥tn per ¥tn of retained JGBs)",0.,2.),
-        ("qe_term_bp_per_tn","Term premium response (annual bp per ¥tn of retained JGBs)",0.,5.),
-        ("short_to_long","Overnight-to-long yield pass-through",0.,2.),
-        ("loan_pass","Financing spread pass-through to private decisions",0.,1.),
-    )
-    with st.expander("Transmission assumptions and sensitivity"):
-        st.caption("These coefficients are illustrative. Adjust them to see how sensitive the paths are. "
-                   "They do not override the Japan baseline calibration.")
-        result={k:st.number_input(label,min_value=lo,max_value=hi,value=getattr(defaults,k),
-                                  step=.01,key=prefix+k) for k,label,lo,hi in controls}
-    return Transmission(**result)
-
-
 def policy_controls(key,start,horizon):
     st.subheader("Choose your policy response")
     mode=st.radio("Calculation mode",["No additional intervention","Forward simulation","Target-based solving"],
                   horizontal=True,key=key+"mode")
-    st.caption("Fiscal spending is a government instrument. An overnight target makes broad money endogenous. "
-               "Use either a YCC ceiling or a JGB purchase flow in the same quarter.")
+    st.caption("Set the money supply or the overnight rate for a given quarter. Government purchases can be changed with either option.")
     if mode=="No additional intervention":
         return (),None
     st.caption("Add one row per instrument. For target solving these are fixed policies; the selected lever below is the only policy the model adjusts.")
@@ -151,8 +130,7 @@ def policy_controls(key,start,horizon):
     duration=b.number_input("Policy duration (quarters)",1,40,4,key=key+"duration")
     evaluation=c.number_input("Evaluate target in quarter",0,horizon-1,horizon-1,key=key+"eval")
     a,b,c=st.columns(3)
-    default_low, default_high = {"overnight":(-100.,100.),"omo":(-10.,30.),"qe":(0.,30.),
-                                  "ycc":(0.,3.),"fiscal":(-20.,20.)}[instrument]
+    default_low, default_high = {"overnight":(-100.,100.),"money":(-20.,20.),"fiscal":(-20.,20.)}[instrument]
     low=a.number_input("Minimum magnitude",value=default_low,key=key+instrument+"low")
     high=b.number_input("Maximum magnitude",value=default_high,key=key+instrument+"high")
     goal=c.selectbox("Objective",list(METRICS),format_func=METRICS.get,key=key+"goal")
@@ -165,13 +143,11 @@ def table_for(path, anchor, name):
     for r in path:
         yield {"Quarter":r.quarter,"Scenario":name,"GDP index":100*r.eq.y/anchor.y,
                "Price index":100*r.eq.p/anchor.p,"Inflation (% q/q)":r.inflation,
-               "Short rate (% annual)":annual_pct(r.eq.i),"Long rate (% annual)":r.long_annual,
+               "Short rate (% annual)":annual_pct(r.eq.i),
                "Consumption (model units)":r.eq.c1,"Investment (model units)":r.eq.k,
                "Labor (% of available time)":100*r.eq.labor,
-               "Broad money (model units)":r.params.money,"Modeled reserve change (¥tn)":r.base_change,
-               "JGB holdings above reference (¥tn)":r.holdings,"Net JGB additions (¥tn)":r.qe_flow,
-               "OMO outstanding (¥tn)":r.omo,"Overnight target (% annual)":r.overnight_target,
-               "YCC ceiling (% annual)":r.ycc_ceiling,"Fiscal change (%)":r.fiscal_pct,
+               "Money supply (model units)":r.params.money,"Government purchases (model units)":r.params.g,
+               "Overnight target (% annual)":r.overnight_target,
                "Maximum equation residual":r.residual}
 
 
@@ -191,10 +167,14 @@ def render_scenario(kind, page_title, fig_style, draw_is_lm, draw_pc, zoom):
                    f"Replay starts from its own pre-event baseline ({quarter_label(event.pre_event)}). "
                    "Uses revised historical data, including reconstructed expectations where applicable.")
         st.write(event.shock_note)
-        oil_pass=.15
-        if event==EVENTS[1]:
-            oil_pass=st.number_input("Oil-price pass-through to marginal costs",0.,1.,.15,.01)
-        shocks=event_shocks(event,oil_pass)
+        st.caption("These are illustrative changes to class parameters. You can edit the values.")
+        try:
+            shocks=path_editor(key+event.name,start,event_shocks(event))
+            if any(quarter_of(p.announcement or p.start)<start for p in shocks):
+                raise ValueError("Start each shock on or after the first replay quarter.")
+        except ValueError as exc:
+            st.info(str(exc))
+            return
         with st.expander("BOJ decision record and replay coverage",expanded=True):
             st.write(event.policy_note)
             for when,instrument,value,url in event.decisions:
@@ -211,22 +191,20 @@ def render_scenario(kind, page_title, fig_style, draw_is_lm, draw_pc, zoom):
         if baseline.paths and start>first:
             st.info(f"Start by {quarter_label(first)} to include the first saved baseline change and its effects.")
             return
-        presets=["AI adoption","Oil price increase","Higher foreign financing rates",
+        presets=["AI adoption","Oil price increase",
                  "Lower consumer confidence","Global recession","Capacity loss","Custom / no preset"]
         preset=st.selectbox("Shock preset",presets,index=0 if baseline==original else len(presets)-1,
                             key=key+baseline.name+"_preset")
         seed={
             "AI adoption":(Path("a2",5,start,shape="Permanent"),Path("a1",3,quarter_add(start,2),shape="Permanent")),
-            "Oil price increase":(Path("cost_wedge",5,start,2,"Decaying"),),
-            "Higher foreign financing rates":(Path("financing",100,start,3,"Decaying"),),
+            "Oil price increase":(Path("pi_e",.25,start,2,"Decaying"),),
             "Lower consumer confidence":(Path("beta",.2,start,2),),
-            "Global recession":(Path("nx",-3,start,4,"Decaying"),),
+            "Global recession":(Path("a2",-3,start,4,"Decaying"),),
             "Capacity loss":(Path("a1",-4,start,3,"Decaying"),),
         }.get(preset,())
         if baseline!=original and preset!="Custom / no preset":
             st.caption("The preset is added on top of the saved baseline path. Choose Custom / no preset to avoid repeating a saved shock.")
-        st.caption("Presets are editable channel assumptions. Financing shocks do not model exchange rates; "
-                   "capacity loss does not model destroyed capital stocks. Announcements enter through A₂ only.")
+        st.caption("Each preset is an editable change to class parameters. For example, an oil-price increase is represented by higher expected inflation.")
         try:
             shocks=path_editor(key+preset+start.isoformat(),start,seed)
             if any(quarter_of(s.announcement or s.start)<start for s in shocks):
@@ -234,27 +212,30 @@ def render_scenario(kind, page_title, fig_style, draw_is_lm, draw_pc, zoom):
         except ValueError as exc:
             st.info(str(exc))
             return
-    assumptions=assumptions_editor(key)
     try:
         policies,target=policy_controls(key,start,horizon)
         if any(quarter_of(p.start)<start or p.start>=quarter_add(start,horizon) for p in policies):
             raise ValueError("Start each chosen policy within the simulation horizon.")
         with st.spinner("Solving structural equilibria…"):
-            reference=run(baseline,start,horizon,assumptions=assumptions)
-            shock_only=run(baseline,start,horizon,shocks,no_change_policy(event) if historical else (),assumptions)
+            reference=run(baseline,start,horizon)
+            shock_only=run(baseline,start,horizon,shocks)
             paths={"Selected baseline":reference,"Shock only":shock_only}
             if historical:
-                paths["Documented BOJ policy replay"]=run(baseline,start,horizon,shocks,actual_policy(event),assumptions)
-                paths["Historical period benchmark"]=run(period_baseline("historical"),start,horizon,assumptions=assumptions)
+                if rate_replay := actual_policy(event):
+                    try:
+                        paths["BOJ overnight rate replay"]=run(baseline,start,horizon,shocks,rate_replay)
+                    except ValueError as exc:
+                        st.info(f"BOJ overnight rate replay unavailable with these changes: {exc}")
+                paths["Historical period benchmark"]=run(period_baseline("historical"),start,horizon)
             elif baseline!=original:
-                paths["Future period benchmark"]=run(original,start,horizon,assumptions=assumptions)
+                paths["Future period benchmark"]=run(original,start,horizon)
             user_path=shock_only
             user_error=None
             if target:
                 lever,bounds,goal,target_value,evaluation=target
                 try:
                     magnitude,user_path=target_run(baseline,start,horizon,shocks,policies,lever,bounds,
-                                                  goal,target_value,evaluation,reference,assumptions)
+                                                  goal,target_value,evaluation,reference)
                     st.success(f"Required magnitude: {magnitude:.4g} · {INSTRUMENTS[lever.channel]}. "
                                f"Evaluation: {quarter_label(user_path[evaluation].quarter)}. "
                                "This is a feasible target match within your bounds.")
@@ -262,7 +243,7 @@ def render_scenario(kind, page_title, fig_style, draw_is_lm, draw_pc, zoom):
                     user_error=str(exc)
             elif policies:
                 try:
-                    user_path=run(baseline,start,horizon,shocks,policies,assumptions)
+                    user_path=run(baseline,start,horizon,shocks,policies)
                 except (ValueError,OverflowError) as exc:
                     user_error=str(exc)
             if user_error:
@@ -306,13 +287,9 @@ def render_scenario(kind, page_title, fig_style, draw_is_lm, draw_pc, zoom):
     with st.expander("Quarterly results, policy quantities and validation"):
         st.dataframe(data,hide_index=True,use_container_width=True)
         st.download_button("Download comparison CSV",data.to_csv(index=False),file_name=f"ai_boj_{kind}.csv",mime="text/csv")
-        st.caption("A blank reserve change under a rate peg means net accommodation is not identified. "
-                   "The broad-money value is the amount implied by market clearing.")
-    with st.expander("Model equations and path assumptions"):
-        st.latex(r"Y=C+K+G+NX,\qquad r_{fin}=i-\pi^e+\text{financing wedge},\qquad Y=A_1L")
-        st.latex(r"P^s_t=P^s_{ref}(P_{t-1}/P_{ref})^{\rho},\qquad H_t=(1-\delta)H_{t-1}+\Delta H_t")
-        st.caption("The economy solves a new two-period equilibrium each quarter; only partial price carryover "
-                   "and additional JGB holdings link quarters internally. Investment does not accumulate as a state. "
-                   "Temporary and permanent describe the input paths, not guaranteed output dynamics. "
-                   "Dated changes are prorated by days active in a quarter; a YCC ceiling is applied as a quarterly level. "
-                   "The target solver searches the chosen bounds for a feasible crossing with the selected lever.")
+        st.caption("If you set an overnight target, the broad-money value is the amount implied by market clearing.")
+    with st.expander("Class equations"):
+        st.latex(r"Y=C+K+G,\qquad r=i-\pi^e,\qquad Y=A_1L")
+        st.latex(r"\frac{M}{P}=\frac{\lambda Y}{1+i}")
+        st.caption("Each quarter is a separate equilibrium using the chosen parameter values. The sticky-price "
+                   "reference stays fixed, so any persistence comes from how long you set the shock or policy to last.")
