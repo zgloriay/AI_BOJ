@@ -612,7 +612,7 @@ if page.startswith("Home"):
     st.caption("Start a custom experiment with the Main Model sliders. The Historical and Future pages provide event assumptions and presets.")
     st.link_button(
         "Open the illustrated user manual (PDF)",
-        "https://github.com/zgloriay/AI_BOJ/blob/main/docs/AI_BOJ_Illustrated_User_Manual.pdf",
+        "app/static/AI_BOJ_Illustrated_User_Manual.pdf",
     )
 
 elif page.startswith("Main"):
