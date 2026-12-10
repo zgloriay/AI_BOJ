@@ -1,5 +1,6 @@
 """Streamlit controls and comparisons for the structural scenario engine."""
 from contextlib import nullcontext
+from dataclasses import replace
 from datetime import date
 from math import isfinite
 
@@ -158,13 +159,21 @@ def policy_controls(key,start,horizon):
     a,b,c=st.columns(3)
     start_at=a.number_input("Policy starts (quarter number)",0,horizon-1,0,key=key+"when")
     duration=b.number_input("Policy duration (quarters)",1,40,4,key=key+"duration")
-    evaluation=c.number_input("Evaluate target in quarter",0,horizon-1,horizon-1,key=key+"eval")
+    evaluation=c.number_input("Evaluate target in quarter",0,horizon-1,
+                              min(start_at+duration-1,horizon-1),key=key+"eval")
+    st.caption(f"Quarter 0 is {quarter_label(start)}. Policy runs from "
+               f"{quarter_label(quarter_add(start,start_at))} through "
+               f"{quarter_label(quarter_add(start,start_at+duration-1))}. "
+               f"Target evaluated in {quarter_label(quarter_add(start,evaluation))}.")
     a,b,c=st.columns(3)
     default_low, default_high = {"overnight":(-100.,100.),"money":(-20.,20.),"fiscal":(-20.,20.)}[instrument]
     low=a.number_input("Minimum magnitude",value=default_low,key=key+instrument+"low")
     high=b.number_input("Maximum magnitude",value=default_high,key=key+instrument+"high")
     goal=c.selectbox("Objective",list(METRICS),format_func=METRICS.get,key=key+"goal")
     target=st.number_input("Target value (in objective units)",value=0.,format="%.3f",key=key+"goalvalue")
+    st.caption("Output target 0 restores the selected baseline. Inflation is quarterly percent "
+               "(0.5 means 0.5% in one quarter). Short rates are annual percent. "
+               "Overnight policy changes are annual basis points; money and purchases use percent changes.")
     lever=Path(instrument,0.,quarter_add(start,start_at),duration)
     return policies,(lever,(low,high),goal,target,evaluation)
 
@@ -339,6 +348,11 @@ def render_scenario(kind, page_title, fig_style, draw_is_lm, draw_pc, zoom, *, s
                     st.success(f"Required magnitude: {magnitude:.4g} · {INSTRUMENTS[lever.channel]}. "
                                f"Evaluation: {quarter_label(user_path[evaluation].quarter)}. "
                                "This is a feasible target match within your bounds.")
+                    policies=(*policies,replace(lever,size=magnitude))
+                    if goal == "inflation" and lever.value(user_path[evaluation].quarter) is None:
+                        st.info("Policy has expired in the target quarter. It reaches this inflation target "
+                                "through the previous quarter's price level. Its GDP effect in the target "
+                                "quarter can therefore be zero.")
                 except (ValueError,OverflowError) as exc:
                     user_error=str(exc)
             elif policies:
@@ -372,18 +386,31 @@ def render_scenario(kind, page_title, fig_style, draw_is_lm, draw_pc, zoom, *, s
                    "Investment is the current expenditure flow in model units."
                    + (" Observed data are validation series." if historical else ""))
         t=0
+        if target and st.session_state.get(key+"target_evaluation") != (start,evaluation):
+            st.session_state[key+"diagram_when"]=evaluation
+            st.session_state[key+"target_evaluation"]=(start,evaluation)
         if horizon>1:
             t=st.select_slider("Equilibrium quarter",options=list(range(horizon)),value=0 if main else horizon-1,
                                format_func=lambda t:quarter_label(quarter_add(start,t)),key=key+"diagram_when")
         else:
             st.caption(f"Equilibrium quarter · {quarter_label(start)}")
         choice=st.selectbox("Compare against the selected baseline",list(paths)[1:],key=key+"diagram_series")
+        st.caption(f"Diagrams compare {choice} with the selected baseline.")
         r0,r1=reference[t],paths[choice][t]
         r_shock=shock_only[t]
-        if not user_error:
-            a,b=st.columns(2)
-            a.metric("Shock-only GDP vs baseline",f"{100*(r_shock.eq.y/r0.eq.y-1):+.2f}%")
+        a,b=st.columns(2)
+        a.metric("Shock-only GDP vs baseline",f"{100*(r_shock.eq.y/r0.eq.y-1):+.2f}%")
+        if user_error:
+            b.metric("User policy GDP vs shock only","Unavailable",
+                     help="The policy solve failed. Change the policy settings to calculate this comparison.")
+        else:
             b.metric("User policy GDP vs shock only",f"{100*(user_path[t].eq.y/r_shock.eq.y-1):+.2f}%")
+            if not policies:
+                st.caption("Choose a policy response to calculate its additional effect on GDP.")
+            elif all(p.value(r0.quarter) is None for p in policies):
+                st.caption("No user policy is active in this displayed quarter. Choose a quarter within "
+                           "the policy period to see its GDP effect.")
+        st.caption(f"GDP comparisons shown for {quarter_label(r0.quarter)}.")
         a,b=st.columns(2)
         a.markdown("**IS–LM equilibrium**")
         b.markdown("**Price-setting schedule**")

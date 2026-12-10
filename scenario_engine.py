@@ -162,6 +162,15 @@ def solve_target(baseline, start, horizon, shocks, policies, lever, bounds,
         raise ValueError("Choose increasing magnitude bounds and a quarter in the simulation.")
     if lever.shape == "Custom":
         raise ValueError("Target solving needs a policy schedule with one adjustable magnitude.")
+    affected_quarters = [quarter_add(start, evaluation)]
+    if goal == "inflation" and evaluation > 0:
+        affected_quarters.append(quarter_add(start, evaluation - 1))
+    if all(lever.value(q) is None for q in affected_quarters):
+        raise ValueError(
+            "The selected policy is inactive in the target quarter"
+            + (" and the preceding quarter" if goal == "inflation" and evaluation > 0 else "")
+            + ". Extend its duration or choose an evaluation quarter while it is active."
+        )
     def path(value):
         return simulate(baseline,start,horizon,shocks,
                         (*policies, replace(lever,size=value)))
@@ -169,21 +178,31 @@ def solve_target(baseline, start, horizon, shocks, policies, lever, bounds,
         return metric(path(value)[evaluation],reference[evaluation],goal)-target
     from numpy import linspace
     grid = sorted(set(linspace(*bounds, 13)) | ({0.} if bounds[0]<=0<=bounds[1] else set()))
-    hits, previous = [], None
+    hits, previous, sampled, failures = [], None, [], []
     for value in grid:
         try:
             err = error(value)
+            sampled.append(err + target)
             if abs(err) < 1e-6:
                 hits.append(value)
             if previous and err*previous[1] < 0:
                 try:
-                    hits.append(brentq(error, previous[0], value, xtol=1e-7))
+                    root = brentq(error, previous[0], value, xtol=1e-7)
+                    if abs(error(root)) < 1e-6:
+                        hits.append(root)
                 except ValueError:
                     pass
             previous = (value,err)
-        except (ValueError,OverflowError):
+        except (ValueError,OverflowError) as exc:
+            failures.append(str(exc))
             previous = None
     if not hits:
-        raise ValueError("No feasible crossing found for the selected instrument and target in those bounds.")
+        if not sampled:
+            raise ValueError("No feasible policy path within these bounds. " + failures[0])
+        raise ValueError(
+            f"Target {target:.4g} could not be matched. Sampled feasible values for {METRICS[goal]} "
+            f"range from {min(sampled):.4g} to {max(sampled):.4g} within the selected policy bounds. "
+            "Try a different instrument, target or policy bounds."
+        )
     magnitude = min(hits, key=abs)
     return magnitude, path(magnitude)

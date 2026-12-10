@@ -85,6 +85,38 @@ class Scenarios(unittest.TestCase):
         self.assertIsNone(actual_policy(EVENTS[0])[0].value(date(2008,7,1)))
         self.assertEqual(actual_policy(EVENTS[1]),())
 
+    def test_historical_target_rejects_expired_output_policy(self):
+        event = EVENTS[0]
+        baseline = historical_baseline(event)
+        reference = simulate(baseline, event.start, event.horizon)
+        with self.assertRaisesRegex(ValueError, "policy is inactive"):
+            solve_target(baseline, event.start, event.horizon, event_shocks(event), (),
+                         Path("money", 0, event.start, 4), (-20, 20),
+                         "output", 0, 5, reference)
+
+    def test_expired_policy_can_match_inflation_through_previous_price(self):
+        event = EVENTS[0]
+        baseline = historical_baseline(event)
+        shocks = event_shocks(event)
+        reference = simulate(baseline, event.start, event.horizon)
+        shock_only = simulate(baseline, event.start, event.horizon, shocks)
+        lever = Path("money", 0, quarter_add(event.start, 1), 4)
+        size, result = solve_target(baseline, event.start, event.horizon, shocks, (),
+                                    lever, (-20, 20), "inflation", 0, 5, reference)
+        self.assertAlmostEqual(size, 0.2416, 3)
+        self.assertAlmostEqual(result[5].inflation, 0, 6)
+        self.assertAlmostEqual(result[5].eq.y, shock_only[5].eq.y, 9)
+        self.assertNotAlmostEqual(result[4].eq.p, shock_only[4].eq.p, 6)
+
+    def test_historical_target_reports_sampled_range_when_bounds_insufficient(self):
+        event = EVENTS[0]
+        baseline = historical_baseline(event)
+        reference = simulate(baseline, event.start, event.horizon)
+        with self.assertRaisesRegex(ValueError, "Sampled feasible values.*range from"):
+            solve_target(baseline, event.start, event.horizon, event_shocks(event), (),
+                         Path("overnight", 0, event.start, 4), (-100, 100),
+                         "output", 0, 3, reference)
+
 
 if __name__ == "__main__":
     unittest.main()
